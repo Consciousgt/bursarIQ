@@ -724,15 +724,15 @@ class RichVineDB {
   // ── Outstanding Balance Calculator for a Student ────────────────────────
   static getCompulsoryFeeRules(learnerType = "Regular") {
     const type = String(learnerType || "Regular").toLowerCase() === "new" ? "New" : "Regular";
-    const labels = {
-      tuition: "Tuition",
-      admission_form: "Form",
-      entrance_exam_fee: "Exam Fee",
-      lin_fee: "LIN",
-      report_fee: "Report Fee",
-      development_levy: "Development Levy",
-      portal_fee: "Portal",
-      caution_fee: "Caution Fee"
+    const meta = {
+      tuition: { label: "Tuition", defaultAmount: 0 },
+      admission_form: { label: "Form", defaultAmount: 2000 },
+      entrance_exam_fee: { label: "Exam Fee", defaultAmount: 2000 },
+      lin_fee: { label: "LIN", defaultAmount: 3000 },
+      report_fee: { label: "Report Fee", defaultAmount: 0 },
+      development_levy: { label: "Development Levy", defaultAmount: 2000 },
+      portal_fee: { label: "Portal", defaultAmount: 3000 },
+      caution_fee: { label: "Caution Fee", defaultAmount: 0 }
     };
     const requiredIds = type === "New"
       ? ["tuition", "admission_form", "entrance_exam_fee", "lin_fee", "report_fee", "development_levy", "portal_fee"]
@@ -740,7 +740,11 @@ class RichVineDB {
     return {
       learnerType: type,
       requiredIds,
-      requiredFees: requiredIds.map(id => ({ id, label: labels[id] || id }))
+      requiredFees: requiredIds.map(id => ({
+        id,
+        label: meta[id]?.label || id,
+        defaultAmount: meta[id]?.defaultAmount || 0
+      }))
     };
   }
 
@@ -1232,7 +1236,15 @@ class RichVineDB {
     if (idx === -1) return null;
     const prev = db.students[idx];
     db.students[idx] = { ...prev, ...fields };
+    if (fields.firstName !== undefined || fields.lastName !== undefined) {
+      const full = `${db.students[idx].firstName || ""} ${db.students[idx].lastName || ""}`.trim();
+      if (full) {
+        db.students[idx].name = full;
+        db.students[idx].fullName = full;
+      }
+    }
     if (fields.currentClass) {
+      db.students[idx].class = fields.currentClass;
       db.students[idx].section = getSectionByClass(fields.currentClass)?.id || prev.section;
     }
     if (fields.hasOwnProperty("arrears") || fields.hasOwnProperty("openingArrears")) {

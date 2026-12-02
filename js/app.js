@@ -2240,7 +2240,10 @@ const RichVineApp = (() => {
     const rules = RichVineDB.getCompulsoryFeeRules(learnerType);
     const otherFees = rules.requiredFees.filter(f => f.id !== "tuition");
     grid.innerHTML = otherFees.map(f => {
-      const val = existingMap && existingMap[f.id] ? formatAmount(existingMap[f.id], true) : "";
+      const rawVal = (existingMap && existingMap[f.id] !== undefined)
+        ? existingMap[f.id]
+        : (f.defaultAmount > 0 ? f.defaultAmount : 0);
+      const val = rawVal > 0 ? formatAmount(rawVal, true) : "";
       return `
         <div>
           <label style="font-size:11px;font-weight:700;color:#334155;display:block;margin-bottom:3px">${f.label} (₦)</label>
