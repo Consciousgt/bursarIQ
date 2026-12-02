@@ -353,22 +353,31 @@ const RichVineApp = (() => {
     if (!tbody) return;
     tbody.innerHTML = students.length ? students.map(s => {
       const bal = RichVineDB.getStudentBalance(s.id);
-      const isFullyPaid = bal.totalOutstanding === 0;
+      const totalExpectedDisplay = bal.totalCompulsoryExpected !== undefined ? bal.totalCompulsoryExpected : (s.termFee || 0);
+      const totalPaidDisplay = bal.compulsoryPaidTotal !== undefined ? bal.compulsoryPaidTotal : (bal.termFeePaid || 0);
+      const hasOtherComp = (bal.compulsoryOtherExpected || 0) > 0;
+      const isFullyPaid = bal.totalOutstanding === 0 && (bal.allCompulsoryPaid !== false);
       return `<tr>
         <td><img src="${s.avatar || 'https://via.placeholder.com/38'}" class="student-avatar-sm"> ${s.regNo}</td>
-        <td><b>${s.fullName || s.name || `${s.firstName || ''} ${s.lastName || ''}`.trim() || 'Learner'}</b></td>
+        <td>
+          <b>${s.fullName || s.name || `${s.firstName || ''} ${s.lastName || ''}`.trim() || 'Learner'}</b>
+          <span class="badge" style="margin-left:4px;font-size:9.5px;padding:1px 5px;border-radius:8px;background:${s.learnerType === 'New' ? '#fef3c7;color:#92400e' : '#f1f5f9;color:#475569'}">${s.learnerType === 'New' ? 'New' : 'Regular'}</span>
+        </td>
         <td><span class="class-badge" style="background:#e0f2fe;color:#0369a1;font-weight:600;padding:2px 8px;border-radius:12px;font-size:11px">${s.currentClass}</span></td>
         <td>${(window.getSectionByClass?.(s.currentClass)?.name) || "—"}</td>
-        <td style="font-weight:600">₦${formatAmount(s.termFee || 0, true)}</td>
+        <td style="font-weight:600">
+          ₦${formatAmount(totalExpectedDisplay, true)}
+          ${hasOtherComp ? `<div style="font-size:10px;color:#64748b">Tuition ₦${formatAmount(s.termFee || 0)} + Comp. ₦${formatAmount(bal.compulsoryOtherExpected)}</div>` : ''}
+        </td>
         <td style="color:#047857;font-weight:700">
-          ₦${formatAmount(bal.termFeePaid || 0, true)}
+          ₦${formatAmount(totalPaidDisplay, true)}
           ${isFullyPaid ? ' <span style="font-size:10px;background:#dcfce7;color:#15803d;padding:1px 6px;border-radius:8px">Paid</span>' : ''}
         </td>
         <td style="${bal.arrearsBalance > 0 ? 'color:#b45309;font-weight:700' : 'color:green'}">
           ${bal.arrearsBalance > 0 ? "₦" + formatAmount(bal.arrearsBalance, true) : "✓ ₦0.00"}
         </td>
-        <td style="${bal.termFeeBalance > 0 ? 'color:#b91c1c;font-weight:700' : 'color:green'}">
-          ${bal.termFeeBalance > 0 ? "₦" + formatAmount(bal.termFeeBalance, true) : "✓ ₦0.00"}
+        <td style="${(bal.termFeeBalance + (bal.compulsoryOtherBalance || 0)) > 0 ? 'color:#b91c1c;font-weight:700' : 'color:green'}">
+          ${(bal.termFeeBalance + (bal.compulsoryOtherBalance || 0)) > 0 ? "₦" + formatAmount(bal.termFeeBalance + (bal.compulsoryOtherBalance || 0), true) : "✓ ₦0.00"}
         </td>
         <td style="${bal.totalOutstanding > 0 ? 'color:#6d28d9;font-weight:800' : 'color:green'}">
           ${bal.totalOutstanding > 0 ? "₦" + formatAmount(bal.totalOutstanding, true) : "<span class='badge badge-active'>✓ Fully Paid</span>"}
@@ -616,8 +625,8 @@ const RichVineApp = (() => {
         </td>
         <td><span class="class-badge" style="background:#e0f2fe;color:#0369a1;font-weight:700">${s.currentClass}</span></td>
         <td><span style="font-size:12px;color:#64748b">${secName}</span></td>
-        <td style="font-weight:600">₦${formatAmount(s.termFee || 0, true)}</td>
-        <td style="font-weight:700;color:#059669">₦${formatAmount(bal.termFeePaid || 0, true)}</td>
+        <td style="font-weight:600">₦${formatAmount(bal.totalCompulsoryExpected !== undefined ? bal.totalCompulsoryExpected : (s.termFee || 0), true)}</td>
+        <td style="font-weight:700;color:#059669">₦${formatAmount(bal.compulsoryPaidTotal !== undefined ? bal.compulsoryPaidTotal : (bal.termFeePaid || 0), true)}</td>
         <td style="font-weight:700;color:${isCleared ? 'green' : '#b91c1c'}">
           ${isCleared ? '✓ ₦0.00' : '₦' + formatAmount(bal.totalOutstanding, true)}
         </td>
@@ -1973,15 +1982,50 @@ const RichVineApp = (() => {
     _setText("profile-enrolled",student.enrolledDate);
     _setText("profile-status",  student.status);
 
-    _setText("profile-term-expected", "₦" + formatAmount(student.termFee || 0, true));
-    _setText("profile-school-fees-paid", "₦" + formatAmount(bal.termFeePaid || 0, true));
+    _setText("profile-term-expected", "₦" + formatAmount(bal.totalCompulsoryExpected !== undefined ? bal.totalCompulsoryExpected : (student.termFee || 0), true));
+    _setText("profile-school-fees-paid", "₦" + formatAmount(bal.compulsoryPaidTotal !== undefined ? bal.compulsoryPaidTotal : (bal.termFeePaid || 0), true));
     _setText("profile-arrears-bal",   "₦" + formatAmount(bal.arrearsBalance, true));
-    _setText("profile-term-bal",      "₦" + formatAmount(bal.termFeeBalance, true));
+    _setText("profile-term-bal",      "₦" + formatAmount((bal.termFeeBalance || 0) + (bal.compulsoryOtherBalance || 0), true));
     _setText("profile-total-out",     "₦" + formatAmount(bal.totalOutstanding, true));
     _setText("profile-total-paid",    "₦" + formatAmount(bal.totalPaidAll, true));
 
     const imgEl = document.getElementById("profile-avatar");
     if (imgEl) imgEl.src = student.avatar || "https://via.placeholder.com/80";
+
+    // Build Compulsory Fees Breakdown Checklist for this learner
+    const compStatus = RichVineDB.getStudentCompulsoryFeeStatus ? RichVineDB.getStudentCompulsoryFeeStatus(student.id) : null;
+    let compulsoryChecklistHtml = "";
+    if (compStatus && Array.isArray(compStatus.items)) {
+      const compRows = compStatus.items.map(it => {
+        const bg = it.isPaid ? "#ecfdf5" : "#fef2f2";
+        const border = it.isPaid ? "#a7f3d0" : "#fecaca";
+        const icon = it.isPaid ? '<i class="fas fa-check-circle" style="color:#10b981"></i>' : '<i class="fas fa-exclamation-circle" style="color:#dc2626"></i>';
+        const targetCat = it.id === "tuition" ? "school_fees" : it.id;
+        const statusTxt = it.isPaid
+          ? `<span style="font-weight:700;color:#047857">✓ Paid (₦${formatAmount(it.paid, true)})</span>`
+          : `<span style="font-weight:700;color:#b91c1c">${it.expected > 0 ? `₦${formatAmount(it.paid, true)} / ₦${formatAmount(it.expected, true)}` : 'Pending'}</span>`;
+        return `
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:7px 12px;background:${bg};border:1px solid ${border};border-radius:8px;font-size:12px;margin-bottom:5px">
+            <div style="display:flex;align-items:center;gap:8px">${icon} <strong style="color:#0f172a">${it.label}</strong></div>
+            <div style="display:flex;align-items:center;gap:8px">
+              ${statusTxt}
+              ${it.isPaid ? '' : `<button type="button" class="btn-sm" style="padding:3px 9px;font-size:10.5px;background:#0284c7;color:#fff;border:none;border-radius:6px;cursor:pointer" onclick="RichVineApp.closeModal('modal-student-profile'); RichVineApp.openRecordPayment('${student.id}'); setTimeout(() => RichVineApp.quickSelectPaymentCategory('${targetCat}'), 100);">Pay Now</button>`}
+            </div>
+          </div>`;
+      }).join("");
+      compulsoryChecklistHtml = `
+        <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:12px 14px;margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <h4 style="font-size:13px;font-weight:800;color:#0f172a;margin:0">
+              <i class="fas fa-shield-alt" style="color:#0284c7"></i> Compulsory Fees Checklist (${compStatus.learnerType} Learner)
+            </h4>
+            <span style="font-size:11px;font-weight:700;color:${compStatus.allCompulsoryPaid ? '#059669' : '#b91c1c'}">
+              ${compStatus.allCompulsoryPaid ? 'All Compulsory Fees Cleared' : `${compStatus.unpaidFees.length} Compulsory Fee(s) Pending`}
+            </span>
+          </div>
+          ${compRows}
+        </div>`;
+    }
 
     // Populate Class Fee Schedule for SSS 3 / JSS 3 in Profile Modal
     const profileScheduleEl = document.getElementById("profile-class-fee-schedule");
@@ -2034,7 +2078,7 @@ const RichVineApp = (() => {
             </div>`;
         }).join("");
 
-        profileScheduleEl.innerHTML = `
+        profileScheduleEl.innerHTML = compulsoryChecklistHtml + `
           <div style="background:#f1f5f9;border:1px solid #cbd5e1;border-radius:10px;padding:12px 14px">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
               <h4 style="font-size:13px;font-weight:700;color:#0369a1;margin:0">
@@ -2081,7 +2125,7 @@ const RichVineApp = (() => {
             </div>`;
         }).join("");
 
-        profileScheduleEl.innerHTML = `
+        profileScheduleEl.innerHTML = compulsoryChecklistHtml + `
           <div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:12px 14px">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
               <h4 style="font-size:13px;font-weight:700;color:#0369a1;margin:0">
@@ -2092,7 +2136,7 @@ const RichVineApp = (() => {
             ${scheduleItems}
           </div>`;
       } else {
-        profileScheduleEl.innerHTML = "";
+        profileScheduleEl.innerHTML = compulsoryChecklistHtml;
       }
     }
 
@@ -2190,6 +2234,32 @@ const RichVineApp = (() => {
     updateEnrollCompulsoryHint();
   }
 
+  function _renderCompulsoryGrid(containerId, learnerType, existingMap = {}, inputClass = "enroll-comp-fee-input", onInputFn = "RichVineApp.updateEnrollTotalAmount()") {
+    const grid = document.getElementById(containerId);
+    if (!grid || !RichVineDB.getCompulsoryFeeRules) return;
+    const rules = RichVineDB.getCompulsoryFeeRules(learnerType);
+    const otherFees = rules.requiredFees.filter(f => f.id !== "tuition");
+    grid.innerHTML = otherFees.map(f => {
+      const val = existingMap && existingMap[f.id] ? formatAmount(existingMap[f.id], true) : "";
+      return `
+        <div>
+          <label style="font-size:11px;font-weight:700;color:#334155;display:block;margin-bottom:3px">${f.label} (₦)</label>
+          <input type="text" inputmode="decimal" data-fee-id="${f.id}" value="${val}" placeholder="0.00" class="form-control ${inputClass}" oninput="${onInputFn}" style="font-size:12px;padding:6px 8px">
+        </div>`;
+    }).join("");
+    grid.querySelectorAll("." + inputClass).forEach(el => bindCurrencyInput(el));
+  }
+
+  function _readCompulsoryGrid(containerId, inputClass) {
+    const map = {};
+    document.querySelectorAll(`#${containerId} .${inputClass}`).forEach(el => {
+      const fid = el.getAttribute("data-fee-id");
+      const amt = parseAmount(el.value);
+      if (fid && amt > 0) map[fid] = amt;
+    });
+    return map;
+  }
+
   function updateEnrollCompulsoryHint() {
     const typeEl = document.getElementById("enroll-learner-type");
     const hintEl = document.getElementById("enroll-compulsory-hint");
@@ -2198,6 +2268,36 @@ const RichVineApp = (() => {
     hintEl.textContent = isNew
       ? "Compulsory: Tuition, Form, Exam Fee, LIN, Report Fee, Development Levy"
       : "Compulsory: Tuition, LIN, Portal, Caution Fee";
+    _renderCompulsoryGrid("enroll-compulsory-fees-grid", typeEl.value, {}, "enroll-comp-fee-input", "RichVineApp.updateEnrollTotalAmount()");
+    updateEnrollTotalAmount();
+  }
+
+  function updateEnrollTotalAmount() {
+    const termFee = parseAmount(document.getElementById("enroll-term-fee")?.value);
+    const arrears = parseAmount(document.getElementById("enroll-arrears")?.value);
+    const compMap = _readCompulsoryGrid("enroll-compulsory-fees-grid", "enroll-comp-fee-input");
+    const compSum = Object.values(compMap).reduce((s, v) => s + (Number(v) || 0), 0);
+    const total = termFee + arrears + compSum;
+    const badge = document.getElementById("enroll-total-payable-badge");
+    if (badge) badge.textContent = `Total Amount to Pay: ₦${formatAmount(total, true)}`;
+  }
+
+  function renderEditCompulsoryFeesGrid(existingMap = null) {
+    const typeEl = document.getElementById("edit-s-learner-type");
+    if (!typeEl) return;
+    const mapToUse = existingMap !== null ? existingMap : _readCompulsoryGrid("edit-compulsory-fees-grid", "edit-comp-fee-input");
+    _renderCompulsoryGrid("edit-compulsory-fees-grid", typeEl.value, mapToUse, "edit-comp-fee-input", "RichVineApp.updateEditTotalAmount()");
+    updateEditTotalAmount();
+  }
+
+  function updateEditTotalAmount() {
+    const termFee = parseAmount(document.getElementById("edit-s-term-fee")?.value);
+    const arrears = parseAmount(document.getElementById("edit-s-arrears")?.value);
+    const compMap = _readCompulsoryGrid("edit-compulsory-fees-grid", "edit-comp-fee-input");
+    const compSum = Object.values(compMap).reduce((s, v) => s + (Number(v) || 0), 0);
+    const total = termFee + arrears + compSum;
+    const badge = document.getElementById("edit-total-payable-badge");
+    if (badge) badge.textContent = `Total Amount to Pay: ₦${formatAmount(total, true)}`;
   }
 
   function toggleFullyPaid(checkbox) {
@@ -2250,6 +2350,7 @@ const RichVineApp = (() => {
         dob:         form.querySelector("#enroll-dob").value,
         currentClass:form.querySelector("#enroll-class").value,
         learnerType: form.querySelector("#enroll-learner-type")?.value || "New",
+        compulsoryFees: _readCompulsoryGrid("enroll-compulsory-fees-grid", "enroll-comp-fee-input"),
         termFee:     termFee,
         arrears:     arrears,
         initialPaid: initialPaid,
@@ -3446,6 +3547,7 @@ const RichVineApp = (() => {
     form.querySelector('#edit-s-arrears').value = formatAmount(openingArrears || 0, true);
     bindCurrencyInput(form.querySelector('#edit-s-term-fee'));
     bindCurrencyInput(form.querySelector('#edit-s-arrears'));
+    renderEditCompulsoryFeesGrid(s.compulsoryFees || {});
     openModal('modal-edit-student');
   }
 
@@ -3461,6 +3563,7 @@ const RichVineApp = (() => {
       dob:         form.querySelector('#edit-s-dob').value,
       currentClass:form.querySelector('#edit-s-class').value,
       learnerType: form.querySelector('#edit-s-learner-type')?.value || 'Regular',
+      compulsoryFees: _readCompulsoryGrid('edit-compulsory-fees-grid', 'edit-comp-fee-input'),
       parentName:  form.querySelector('#edit-s-parent-name').value.trim(),
       parentPhone: form.querySelector('#edit-s-parent-phone').value.trim(),
       parentEmail: form.querySelector('#edit-s-parent-email').value.trim(),
@@ -7726,6 +7829,9 @@ const RichVineApp = (() => {
     changeAdminPasswordSubmit,
     onSecurityTargetAccountChange,
     updateEnrollCompulsoryHint,
+    updateEnrollTotalAmount,
+    renderEditCompulsoryFeesGrid,
+    updateEditTotalAmount,
     syncStudentsToCloud,
     loadTeachersTab,
     generateTeacherPassword,

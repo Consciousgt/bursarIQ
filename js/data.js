@@ -749,17 +749,7 @@ class RichVineDB {
     if (!student) return null;
     const rules = this.getCompulsoryFeeRules(student.learnerType || "Regular");
     const payments = this.getPayments({ studentId });
-    const paidCats = new Set();
-
-    payments.forEach(p => {
-      if (Array.isArray(p.items) && p.items.length > 0) {
-        p.items.forEach(it => {
-          if ((Number(it.amount) || 0) > 0 && it.category) paidCats.add(it.category);
-        });
-      } else if ((Number(p.amount) || 0) > 0 && p.category) {
-        paidCats.add(p.category);
-      }
-    });
+    const compConfig = (student.compulsoryFees && typeof student.compulsoryFees === "object") ? student.compulsoryFees : {};
 
     const parse = (v) => {
       if (typeof v === "number") return isNaN(v) ? 0 : v;
@@ -775,26 +765,60 @@ class RichVineDB {
       termPaid += b.termFeePaid;
       arrearsPaid += b.arrearsRecovered;
     });
+    termPaid = Math.round(termPaid * 100) / 100;
+    arrearsPaid = Math.round(arrearsPaid * 100) / 100;
     const openingArrears = (student.openingArrears !== undefined && student.openingArrears !== null)
       ? parse(student.openingArrears)
-      : (parse(student.arrears) + arrearsPaid);
-    const tuitionCleared = (Math.max(0, openingArrears - arrearsPaid) <= 0) && (Math.max(0, termFee - termPaid) <= 0);
+      : Math.round((parse(student.arrears) + arrearsPaid) * 100) / 100;
+    const arrearsBalance = Math.max(0, Math.round((openingArrears - arrearsPaid) * 100) / 100);
+    const termFeeBalance = Math.max(0, Math.round((termFee - termPaid) * 100) / 100);
+    const tuitionCleared = (arrearsBalance <= 0) && (termFeeBalance <= 0);
 
     const unpaidFees = [];
     const paidFeeIds = [];
+    const items = [];
+    let compulsoryOtherExpected = 0;
+    let compulsoryOtherPaid = 0;
+    let compulsoryOtherBalance = 0;
+
     rules.requiredFees.forEach(rf => {
-      const isPaid = rf.id === "tuition"
-        ? (tuitionCleared || paidCats.has("school_fees") || paidCats.has("daycare_fee")) && tuitionCleared
-        : paidCats.has(rf.id);
+      if (rf.id === "tuition") {
+        items.push({
+          id: "tuition",
+          label: rf.label,
+          expected: termFee,
+          paid: termPaid,
+          balance: termFeeBalance,
+          isPaid: tuitionCleared
+        });
+        if (tuitionCleared) paidFeeIds.push("tuition");
+        else unpaidFees.push({ id: "tuition", label: rf.label, expected: termFee, paid: termPaid, balance: termFeeBalance });
+        return;
+      }
+
+      const expected = Math.max(0, Math.round(parse(compConfig[rf.id]) * 100) / 100);
+      const paid = Math.round(this.getStudentCatPaidTotal(payments, { id: rf.id, name: rf.label }) * 100) / 100;
+      const balance = expected > 0 ? Math.max(0, Math.round((expected - paid) * 100) / 100) : 0;
+      const isPaid = expected > 0 ? (paid >= expected) : (paid > 0);
+
+      compulsoryOtherExpected = Math.round((compulsoryOtherExpected + expected) * 100) / 100;
+      compulsoryOtherPaid = Math.round((compulsoryOtherPaid + (expected > 0 ? Math.min(expected, paid) : paid)) * 100) / 100;
+      compulsoryOtherBalance = Math.round((compulsoryOtherBalance + balance) * 100) / 100;
+
+      items.push({ id: rf.id, label: rf.label, expected, paid, balance, isPaid });
       if (isPaid) paidFeeIds.push(rf.id);
-      else unpaidFees.push(rf);
+      else unpaidFees.push({ id: rf.id, label: rf.label, expected, paid, balance });
     });
 
     return {
       learnerType: rules.learnerType,
       requiredFees: rules.requiredFees,
+      items,
       paidFeeIds,
       unpaidFees,
+      compulsoryOtherExpected,
+      compulsoryOtherPaid,
+      compulsoryOtherBalance,
       allCompulsoryPaid: unpaidFees.length === 0
     };
   }
@@ -831,13 +855,19 @@ class RichVineDB {
 
     const arrearsBalance = Math.max(0, Math.round((openingArrears - arrearsPaid) * 100) / 100);
     const termFeeBalance = Math.max(0, Math.round((termFee - termPaid) * 100) / 100);
-    const totalOutstanding = Math.max(0, Math.round((arrearsBalance + termFeeBalance) * 100) / 100);
     const totalPaidAll = allStudentPayments.reduce((sum, p) => sum + parse(p.amount), 0);
     const compStatus = this.getStudentCompulsoryFeeStatus(student.id) || {
       learnerType: student.learnerType === "New" ? "New" : "Regular",
+      items: [],
       unpaidFees: [],
+      compulsoryOtherExpected: 0,
+      compulsoryOtherPaid: 0,
+      compulsoryOtherBalance: 0,
       allCompulsoryPaid: true
     };
+    const totalCompulsoryExpected = Math.round((termFee + compStatus.compulsoryOtherExpected) * 100) / 100;
+    const compulsoryPaidTotal = Math.round((termPaid + compStatus.compulsoryOtherPaid) * 100) / 100;
+    const totalOutstanding = Math.max(0, Math.round((arrearsBalance + termFeeBalance + compStatus.compulsoryOtherBalance) * 100) / 100);
     const isCleared = (totalOutstanding <= 0) && compStatus.allCompulsoryPaid;
 
     return {
@@ -848,6 +878,12 @@ class RichVineDB {
       termFeeExpected: termFee,
       termFeePaid: termPaid,
       termFeeBalance: termFeeBalance,
+      compulsoryOtherExpected: compStatus.compulsoryOtherExpected,
+      compulsoryOtherPaid: compStatus.compulsoryOtherPaid,
+      compulsoryOtherBalance: compStatus.compulsoryOtherBalance,
+      totalCompulsoryExpected: totalCompulsoryExpected,
+      compulsoryPaidTotal: compulsoryPaidTotal,
+      compulsoryItems: compStatus.items,
       openingArrears: openingArrears,
       arrearsBalance: arrearsBalance,
       arrearsPaid: arrearsPaid,
@@ -1141,6 +1177,7 @@ class RichVineDB {
     student.address = student.address || "";
     student.gender = student.gender || "Male";
     student.learnerType = student.learnerType === "New" ? "New" : "Regular";
+    student.compulsoryFees = (student.compulsoryFees && typeof student.compulsoryFees === "object") ? student.compulsoryFees : {};
     student.status = student.status || "Active";
     const initialPaid = Number(student.initialPaid) || 0;
     const initialPaymentDate = student.initialPaymentDate || student.enrolledDate || new Date().toISOString().split("T")[0];
