@@ -1067,6 +1067,44 @@ class RichVineDB {
     }
   }
 
+  static resetAllArrearsToZero() {
+    const db = this.get();
+    if (!db) return { studentsUpdated: 0, paymentsUpdated: 0 };
+    let studentsUpdated = 0;
+    let paymentsUpdated = 0;
+
+    (db.students || []).forEach(s => {
+      if ((Number(s.arrears) || 0) !== 0 || (Number(s.openingArrears) || 0) !== 0) {
+        s.arrears = 0;
+        s.openingArrears = 0;
+        s._pendingUpload = true;
+        studentsUpdated++;
+      } else {
+        s.arrears = 0;
+        s.openingArrears = 0;
+      }
+    });
+
+    (db.payments || []).forEach(p => {
+      if ((Number(p.arrearsDeducted) || 0) !== 0) {
+        p.arrearsDeducted = 0;
+        p._pendingUpload = true;
+        paymentsUpdated++;
+      }
+    });
+
+    this.recalculateAllStudentBalances(db);
+    const log = this._buildLog("RESET_ALL_ARREARS", `Reset arrears to ₦0.00 across ${studentsUpdated} student(s) and ${paymentsUpdated} payment(s).`);
+    if (!db.auditLogs) db.auditLogs = [];
+    db.auditLogs.unshift(log);
+    this.save(db);
+
+    if (typeof window !== "undefined" && window.RichVineFirebase && window.RichVineFirebase.syncWithCloud) {
+      window.RichVineFirebase.syncWithCloud(false);
+    }
+    return { studentsUpdated, paymentsUpdated };
+  }
+
   // ── Students ────────────────────────────────────────────────────────────
   static getStudents(filter = {}) {
     const db = this.get();

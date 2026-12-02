@@ -249,7 +249,7 @@ const RichVineApp = (() => {
       const b = RichVineDB.getStudentBalance(s.id);
       if (b) {
         totalArrearsPending += b.arrearsBalance;
-        totalTermFeePending += b.termFeeBalance;
+        totalTermFeePending += b.termFeeBalance + (b.compulsoryOtherBalance || 0);
         if (b.totalOutstanding > 0) {
           pendingList.push(b);
         }
@@ -7639,6 +7639,21 @@ const RichVineApp = (() => {
     }
   }
 
+  function confirmResetAllArrears() {
+    showConfirm(
+      "Reset <strong>all student arrears &amp; opening arrears to ₦0.00</strong> and re-apply all tuition payments strictly to current term fees?",
+      () => {
+        const res = RichVineDB.resetAllArrearsToZero ? RichVineDB.resetAllArrearsToZero() : { studentsUpdated: 0, paymentsUpdated: 0 };
+        loadDashboard();
+        loadLearnersTab();
+        loadPaymentsTab();
+        loadClearanceTab();
+        loadOverviewTab();
+        showToast(`Cleared arrears on ${res.studentsUpdated} student(s) & ${res.paymentsUpdated} payment(s)!`, "success");
+      }
+    );
+  }
+
   function changeAdminPasswordSubmit() {
     const targetUser = (document.getElementById("set-admin-username")?.value || "admin").trim().toLowerCase();
     const oldPass = (document.getElementById("set-old-password")?.value || "").trim();
@@ -7829,6 +7844,7 @@ const RichVineApp = (() => {
     switchSettingsSubTab,
     loadSettingsTab,
     saveSettingsForm,
+    confirmResetAllArrears,
     changeAdminPasswordSubmit,
     onSecurityTargetAccountChange,
     updateEnrollCompulsoryHint,
