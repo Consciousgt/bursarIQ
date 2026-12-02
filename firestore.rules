@@ -126,6 +126,7 @@ service cloud.firestore {
         (!('arrears' in data) || (data.arrears is number && data.arrears >= 0)) &&
         (!('termFee' in data) || (data.termFee is number && data.termFee >= 0)) &&
         (!('section' in data) || data.section in ['primary', 'junior', 'senior']) &&
+        (!('learnerType' in data) || data.learnerType in ['New', 'Regular']) &&
         validOptionalString('clearanceStatus', 0, 50) &&
         validOptionalString('clearanceDate', 0, 50) &&
         validOptionalString('examPassId', 0, 50) &&
