@@ -76,6 +76,7 @@
     },
 
     // ── 6. Default Administrative Accounts ────────────────────────────
+    recoveryKey: "DPS-ADMIN-RESET-2026",
     adminCredentials: [
       { username: "admin", password: "password123", role: "Super Administrator", name: "Principal Administrator" },
       { username: "bursar", password: "bursar123", role: "Chief Bursary Officer", name: "Mrs. A. Adeleke (Chief Bursar)" },

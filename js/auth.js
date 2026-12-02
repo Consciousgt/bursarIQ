@@ -136,6 +136,36 @@ class RichVineAuth {
     }
     return null;
   }
+
+  static isSuperAdmin() {
+    const u = this.getCurrentUser();
+    return Boolean(u && (String(u.username || "").toLowerCase() === "admin" || u.role === "Super Administrator"));
+  }
+
+  static isBursar() {
+    const u = this.getCurrentUser();
+    return Boolean(u && String(u.username || "").toLowerCase() === "bursar");
+  }
+
+  static resetSuperAdminPassword(recoveryKey, newPassword) {
+    if (typeof window !== "undefined" && window.RichVineDB && window.RichVineDB.resetSuperAdminPassword) {
+      return window.RichVineDB.resetSuperAdminPassword(recoveryKey, newPassword);
+    }
+    const expectedKey = (typeof window !== "undefined" && window.BURSARIQ_CONFIG && window.BURSARIQ_CONFIG.recoveryKey)
+      ? String(window.BURSARIQ_CONFIG.recoveryKey).trim()
+      : "DPS-ADMIN-RESET-2026";
+    if (!recoveryKey || String(recoveryKey).trim().toUpperCase() !== expectedKey.toUpperCase()) {
+      return { success: false, message: "Invalid Recovery Master Key." };
+    }
+    if (!newPassword || String(newPassword).trim().length < 6) {
+      return { success: false, message: "New password must be at least 6 characters." };
+    }
+    const creds = getActiveAdminCredentials();
+    const adminAcc = creds.find(c => c.username.toLowerCase() === "admin");
+    if (adminAcc) adminAcc.password = String(newPassword).trim();
+    localStorage.setItem("BURSARIQ_ADMIN_CREDS", JSON.stringify(creds));
+    return { success: true, message: "Super Admin password reset successfully." };
+  }
 }
 
 // Global exposure for De Portal Schools Authentication

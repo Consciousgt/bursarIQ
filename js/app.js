@@ -146,7 +146,23 @@ const RichVineApp = (() => {
     // Initialize Active Live Clock Ticker
     _startLiveClock();
 
-    switchTab("dashboard");
+    // Apply role-based restrictions (e.g. Bursar cannot see Summary Dashboard, Total Sums, or System Settings)
+    const isBursarUser = (typeof RichVineAuth !== "undefined" && RichVineAuth.isBursar && RichVineAuth.isBursar());
+    if (isBursarUser) {
+      document.body.classList.add("bursar-restricted-mode");
+      ["dashboard", "overview", "settings"].forEach(restrictedTab => {
+        document.querySelectorAll(`[data-tab="${restrictedTab}"]`).forEach(btn => {
+          btn.style.display = "none";
+        });
+      });
+      ["pay-total-shown", "exp-total-shown"].forEach(id => {
+        const totEl = document.getElementById(id);
+        if (totEl) totEl.style.display = "none";
+      });
+      switchTab("payments");
+    } else {
+      switchTab("dashboard");
+    }
   }
 
   function _startLiveClock() {
@@ -165,6 +181,10 @@ const RichVineApp = (() => {
   }
 
   function switchTab(tab) {
+    const isBursarUser = (typeof RichVineAuth !== "undefined" && RichVineAuth.isBursar && RichVineAuth.isBursar());
+    if (isBursarUser && (tab === "dashboard" || tab === "overview" || tab === "settings")) {
+      tab = "payments";
+    }
     currentTab = tab;
     document.querySelectorAll(".tab-section").forEach(s => s.classList.add("hidden"));
     const section = document.getElementById(`view-${tab}`);
@@ -510,9 +530,12 @@ const RichVineApp = (() => {
         termFeeBalance: 0,
         arrearsBalance: 0,
         totalOutstanding: 0,
-        totalPaidAll: 0
+        totalPaidAll: 0,
+        unpaidCompulsoryFees: [],
+        allCompulsoryPaid: true,
+        isCleared: true
       };
-      const isCleared = (bal.totalOutstanding <= 0);
+      const isCleared = Boolean(bal.isCleared !== undefined ? bal.isCleared : (bal.totalOutstanding <= 0 && bal.allCompulsoryPaid !== false));
       if (isCleared) totalClearedCount++;
       else totalPendingCount++;
       return { student: s, balance: bal, isCleared };
@@ -589,6 +612,7 @@ const RichVineApp = (() => {
           <a href="javascript:void(0)" onclick="RichVineApp.openStudentProfile('${s.id}')" style="font-weight:700;color:#0f172a;text-decoration:none">
             ${s.firstName} ${s.lastName}
           </a>
+          <span class="badge" style="margin-left:5px;font-size:10px;padding:1px 6px;border-radius:10px;background:${(s.learnerType === 'New') ? '#fef3c7;color:#92400e' : '#f1f5f9;color:#475569'}">${s.learnerType === 'New' ? 'New' : 'Regular'}</span>
         </td>
         <td><span class="class-badge" style="background:#e0f2fe;color:#0369a1;font-weight:700">${s.currentClass}</span></td>
         <td><span style="font-size:12px;color:#64748b">${secName}</span></td>
@@ -602,9 +626,12 @@ const RichVineApp = (() => {
             ? `<span class="badge" style="background:#dcfce7;color:#15803d;font-weight:700;padding:4px 8px;border-radius:12px;font-size:11px;display:inline-flex;align-items:center;gap:4px">
                 <i class="fas fa-check-circle"></i> 100% Cleared
                </span>`
-            : `<span class="badge" style="background:#fee2e2;color:#b91c1c;font-weight:700;padding:4px 8px;border-radius:12px;font-size:11px;display:inline-flex;align-items:center;gap:4px">
-                <i class="fas fa-exclamation-triangle"></i> ₦${formatAmount(bal.totalOutstanding, true)} Pending
-               </span>`
+            : `<div style="display:flex;flex-direction:column;gap:3px">
+                 <span class="badge" style="background:#fee2e2;color:#b91c1c;font-weight:700;padding:4px 8px;border-radius:12px;font-size:11px;display:inline-flex;align-items:center;gap:4px">
+                   <i class="fas fa-exclamation-triangle"></i> ${bal.totalOutstanding > 0 ? '₦' + formatAmount(bal.totalOutstanding, true) + ' Pending' : 'Compulsory Fees Pending'}
+                 </span>
+                 ${(bal.unpaidCompulsoryFees && bal.unpaidCompulsoryFees.length > 0) ? `<span style="font-size:10px;color:#b91c1c;font-weight:600">Unpaid: ${bal.unpaidCompulsoryFees.map(f => f.label).join(', ')}</span>` : ''}
+               </div>`
           }
         </td>
         <td>
@@ -2160,6 +2187,17 @@ const RichVineApp = (() => {
       };
     }
     openModal("modal-enroll");
+    updateEnrollCompulsoryHint();
+  }
+
+  function updateEnrollCompulsoryHint() {
+    const typeEl = document.getElementById("enroll-learner-type");
+    const hintEl = document.getElementById("enroll-compulsory-hint");
+    if (!typeEl || !hintEl) return;
+    const isNew = typeEl.value === "New";
+    hintEl.textContent = isNew
+      ? "Compulsory: Tuition, Form, Exam Fee, LIN, Report Fee, Development Levy"
+      : "Compulsory: Tuition, LIN, Portal, Caution Fee";
   }
 
   function toggleFullyPaid(checkbox) {
@@ -2211,6 +2249,7 @@ const RichVineApp = (() => {
         gender:      form.querySelector("#enroll-gender").value,
         dob:         form.querySelector("#enroll-dob").value,
         currentClass:form.querySelector("#enroll-class").value,
+        learnerType: form.querySelector("#enroll-learner-type")?.value || "New",
         termFee:     termFee,
         arrears:     arrears,
         initialPaid: initialPaid,
@@ -3375,6 +3414,8 @@ const RichVineApp = (() => {
     form.querySelector('#edit-s-parent-email').value = s.parentEmail || '';
     form.querySelector('#edit-s-address').value = s.address || '';
     form.querySelector('#edit-s-status').value = s.status;
+    const ltEl = form.querySelector('#edit-s-learner-type');
+    if (ltEl) ltEl.value = s.learnerType === 'New' ? 'New' : 'Regular';
     // Populate class dropdown
     const classSel = form.querySelector('#edit-s-class');
     classSel.innerHTML = '';
@@ -3419,6 +3460,7 @@ const RichVineApp = (() => {
       gender:      form.querySelector('#edit-s-gender').value,
       dob:         form.querySelector('#edit-s-dob').value,
       currentClass:form.querySelector('#edit-s-class').value,
+      learnerType: form.querySelector('#edit-s-learner-type')?.value || 'Regular',
       parentName:  form.querySelector('#edit-s-parent-name').value.trim(),
       parentPhone: form.querySelector('#edit-s-parent-phone').value.trim(),
       parentEmail: form.querySelector('#edit-s-parent-email').value.trim(),
@@ -7483,13 +7525,26 @@ const RichVineApp = (() => {
     showToast("System settings successfully updated and live!", "success");
   }
 
+  function onSecurityTargetAccountChange() {
+    const target = (document.getElementById("set-admin-username")?.value || "admin").toLowerCase();
+    const wrap = document.getElementById("set-old-password-wrap");
+    if (wrap) {
+      wrap.style.display = target === "admin" ? "" : "none";
+    }
+  }
+
   function changeAdminPasswordSubmit() {
+    const targetUser = (document.getElementById("set-admin-username")?.value || "admin").trim().toLowerCase();
     const oldPass = (document.getElementById("set-old-password")?.value || "").trim();
     const newPass = (document.getElementById("set-new-password")?.value || "").trim();
     const confirmPass = (document.getElementById("set-confirm-password")?.value || "").trim();
 
-    if (!oldPass || !newPass) {
-      showAlert("Please enter both current and new password.", "error");
+    if (targetUser === "admin" && !oldPass) {
+      showAlert("Please enter your current Super Admin password.", "error");
+      return;
+    }
+    if (!newPass) {
+      showAlert("Please enter a new password.", "error");
       return;
     }
     if (newPass !== confirmPass) {
@@ -7501,12 +7556,15 @@ const RichVineApp = (() => {
       return;
     }
 
-    const res = RichVineDB.updateAdminPassword ? RichVineDB.updateAdminPassword(oldPass, newPass) : { success: false, message: "Method not available" };
+    const bypassOldCheck = targetUser !== "admin";
+    const res = RichVineDB.updateAdminPassword
+      ? RichVineDB.updateAdminPassword(oldPass, newPass, targetUser, bypassOldCheck)
+      : { success: false, message: "Method not available" };
     if (res.success) {
-      document.getElementById("set-old-password").value = "";
+      if (document.getElementById("set-old-password")) document.getElementById("set-old-password").value = "";
       document.getElementById("set-new-password").value = "";
       document.getElementById("set-confirm-password").value = "";
-      showToast("Administrator password updated successfully!", "success");
+      showToast(`Password for '${targetUser}' updated successfully!`, "success");
     } else {
       showAlert(res.message, "error");
     }
@@ -7666,6 +7724,8 @@ const RichVineApp = (() => {
     loadSettingsTab,
     saveSettingsForm,
     changeAdminPasswordSubmit,
+    onSecurityTargetAccountChange,
+    updateEnrollCompulsoryHint,
     syncStudentsToCloud,
     loadTeachersTab,
     generateTeacherPassword,

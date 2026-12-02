@@ -3570,17 +3570,21 @@
     <div id="set-panel-security" class="settings-subpanel hidden space-y-4">
       <div class="panel" style="background:var(--white);border-radius:var(--radius);padding:24px;border:1px solid var(--gray-200);box-shadow:var(--shadow);max-width:680px">
         <h3 style="font-size:15px;font-weight:700;color:var(--gray-900);margin-bottom:16px;display:flex;align-items:center;gap:8px">
-          <i class="fas fa-lock text-red-600"></i> Change Administrator Password
+          <i class="fas fa-lock text-red-600"></i> Manage Administrator &amp; Bursar Passwords
         </h3>
         <form onsubmit="event.preventDefault(); RichVineApp.changeAdminPasswordSubmit();" style="display:flex;flex-direction:column;gap:14px">
           <div>
-            <label style="font-size:12px;font-weight:700;color:var(--gray-700);display:block;margin-bottom:4px">Administrator Username</label>
-            <input type="text" id="set-admin-username" class="form-control" value="admin" readonly style="background:#f1f5f9;cursor:not-allowed">
-            <p style="font-size:11px;color:var(--gray-500);margin-top:2px">Primary root administrative account.</p>
+            <label style="font-size:12px;font-weight:700;color:var(--gray-700);display:block;margin-bottom:4px">Select Account to Update *</label>
+            <select id="set-admin-username" class="form-control" onchange="RichVineApp.onSecurityTargetAccountChange()">
+              <option value="admin">Super Administrator (admin)</option>
+              <option value="bursar">Chief Bursary Officer (bursar)</option>
+              <option value="records">Records Officer (records)</option>
+            </select>
+            <p style="font-size:11px;color:var(--gray-500);margin-top:2px">Super Admin can update their own password or reset Bursar / Records passwords.</p>
           </div>
-          <div>
+          <div id="set-old-password-wrap">
             <label style="font-size:12px;font-weight:700;color:var(--gray-700);display:block;margin-bottom:4px">Current Password *</label>
-            <input type="password" id="set-old-password" class="form-control" placeholder="Enter current password" required>
+            <input type="password" id="set-old-password" class="form-control" placeholder="Enter current password">
           </div>
           <div>
             <label style="font-size:12px;font-weight:700;color:var(--gray-700);display:block;margin-bottom:4px">New Secure Password *</label>
@@ -4210,9 +4214,17 @@
             <label class="form-label">Date of Birth</label>
             <input id="edit-s-dob" class="form-control" type="date">
           </div>
-          <div class="form-group full">
+          <div class="form-group">
             <label class="form-label">Class / Section *</label>
             <select id="edit-s-class" class="form-control" required></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" style="color:var(--sky-dark);font-weight:700">Learner Type *</label>
+            <select id="edit-s-learner-type" class="form-control" required>
+              <option value="Regular">Regular Student</option>
+              <option value="New">New Learner</option>
+            </select>
+            <span style="font-size:11px;color:var(--gray-600)">Determines compulsory fees for examination clearance</span>
           </div>
           <div class="form-group">
             <label class="form-label" style="color:var(--sky-dark);font-weight:700">Term School Fee (₦)</label>
@@ -4473,9 +4485,17 @@
             <label class="form-label">Date of Birth</label>
             <input id="enroll-dob" class="form-control" type="date">
           </div>
-          <div class="form-group full">
+          <div class="form-group">
             <label class="form-label">Class / Section *</label>
             <select id="enroll-class" class="form-control" required><option value="">— Select Class —</option></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" style="color:var(--sky-dark);font-weight:700">Learner Type *</label>
+            <select id="enroll-learner-type" class="form-control" required onchange="RichVineApp.updateEnrollCompulsoryHint()">
+              <option value="New" selected>New Learner</option>
+              <option value="Regular">Regular Student</option>
+            </select>
+            <span id="enroll-compulsory-hint" style="font-size:11px;color:#0369a1;font-weight:600">Compulsory: Tuition, Form, Exam Fee, LIN, Report Fee, Development Levy</span>
           </div>
           
           <!-- Key Fee Inputs -->

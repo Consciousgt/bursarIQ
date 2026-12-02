@@ -722,6 +722,83 @@ class RichVineDB {
   }
 
   // ── Outstanding Balance Calculator for a Student ────────────────────────
+  static getCompulsoryFeeRules(learnerType = "Regular") {
+    const type = String(learnerType || "Regular").toLowerCase() === "new" ? "New" : "Regular";
+    const labels = {
+      tuition: "Tuition",
+      admission_form: "Form",
+      entrance_exam_fee: "Exam Fee",
+      lin_fee: "LIN",
+      report_fee: "Report Fee",
+      development_levy: "Development Levy",
+      portal_fee: "Portal",
+      caution_fee: "Caution Fee"
+    };
+    const requiredIds = type === "New"
+      ? ["tuition", "admission_form", "entrance_exam_fee", "lin_fee", "report_fee", "development_levy"]
+      : ["tuition", "lin_fee", "portal_fee", "caution_fee"];
+    return {
+      learnerType: type,
+      requiredIds,
+      requiredFees: requiredIds.map(id => ({ id, label: labels[id] || id }))
+    };
+  }
+
+  static getStudentCompulsoryFeeStatus(studentId) {
+    const student = this.getStudentById(studentId);
+    if (!student) return null;
+    const rules = this.getCompulsoryFeeRules(student.learnerType || "Regular");
+    const payments = this.getPayments({ studentId });
+    const paidCats = new Set();
+
+    payments.forEach(p => {
+      if (Array.isArray(p.items) && p.items.length > 0) {
+        p.items.forEach(it => {
+          if ((Number(it.amount) || 0) > 0 && it.category) paidCats.add(it.category);
+        });
+      } else if ((Number(p.amount) || 0) > 0 && p.category) {
+        paidCats.add(p.category);
+      }
+    });
+
+    const parse = (v) => {
+      if (typeof v === "number") return isNaN(v) ? 0 : v;
+      if (!v) return 0;
+      const num = parseFloat(String(v).replace(/,/g, "").trim());
+      return isNaN(num) ? 0 : num;
+    };
+
+    const termFee = parse(student.termFee);
+    let termPaid = 0, arrearsPaid = 0;
+    payments.forEach(p => {
+      const b = this.getPaymentBreakdown(p);
+      termPaid += b.termFeePaid;
+      arrearsPaid += b.arrearsRecovered;
+    });
+    const openingArrears = (student.openingArrears !== undefined && student.openingArrears !== null)
+      ? parse(student.openingArrears)
+      : (parse(student.arrears) + arrearsPaid);
+    const tuitionCleared = (Math.max(0, openingArrears - arrearsPaid) <= 0) && (Math.max(0, termFee - termPaid) <= 0);
+
+    const unpaidFees = [];
+    const paidFeeIds = [];
+    rules.requiredFees.forEach(rf => {
+      const isPaid = rf.id === "tuition"
+        ? (tuitionCleared || paidCats.has("school_fees") || paidCats.has("daycare_fee")) && tuitionCleared
+        : paidCats.has(rf.id);
+      if (isPaid) paidFeeIds.push(rf.id);
+      else unpaidFees.push(rf);
+    });
+
+    return {
+      learnerType: rules.learnerType,
+      requiredFees: rules.requiredFees,
+      paidFeeIds,
+      unpaidFees,
+      allCompulsoryPaid: unpaidFees.length === 0
+    };
+  }
+
   static getStudentBalance(studentId) {
     const student = this.getStudentById(studentId);
     if (!student) return null;
@@ -756,11 +833,18 @@ class RichVineDB {
     const termFeeBalance = Math.max(0, Math.round((termFee - termPaid) * 100) / 100);
     const totalOutstanding = Math.max(0, Math.round((arrearsBalance + termFeeBalance) * 100) / 100);
     const totalPaidAll = allStudentPayments.reduce((sum, p) => sum + parse(p.amount), 0);
+    const compStatus = this.getStudentCompulsoryFeeStatus(student.id) || {
+      learnerType: student.learnerType === "New" ? "New" : "Regular",
+      unpaidFees: [],
+      allCompulsoryPaid: true
+    };
+    const isCleared = (totalOutstanding <= 0) && compStatus.allCompulsoryPaid;
 
     return {
       studentId: student.id,
       name: `${student.firstName} ${student.lastName}`,
       class: student.currentClass,
+      learnerType: compStatus.learnerType,
       termFeeExpected: termFee,
       termFeePaid: termPaid,
       termFeeBalance: termFeeBalance,
@@ -768,7 +852,10 @@ class RichVineDB {
       arrearsBalance: arrearsBalance,
       arrearsPaid: arrearsPaid,
       totalOutstanding: totalOutstanding,
-      totalPaidAll: totalPaidAll
+      totalPaidAll: totalPaidAll,
+      unpaidCompulsoryFees: compStatus.unpaidFees,
+      allCompulsoryPaid: compStatus.allCompulsoryPaid,
+      isCleared: isCleared
     };
   }
 
@@ -785,7 +872,7 @@ class RichVineDB {
     return students.map(s => {
       const bal = this.getStudentBalance(s.id);
       return { student: s, balance: bal };
-    }).filter(item => item.balance && item.balance.totalOutstanding <= 0);
+    }).filter(item => item.balance && item.balance.isCleared);
   }
 
   // ── Automatic Deduplication & Balance Reconciliation ────────────────────
@@ -1053,6 +1140,7 @@ class RichVineDB {
     student.parentEmail = student.parentEmail || "";
     student.address = student.address || "";
     student.gender = student.gender || "Male";
+    student.learnerType = student.learnerType === "New" ? "New" : "Regular";
     student.status = student.status || "Active";
     const initialPaid = Number(student.initialPaid) || 0;
     const initialPaymentDate = student.initialPaymentDate || student.enrolledDate || new Date().toISOString().split("T")[0];
@@ -3451,7 +3539,7 @@ RichVineDB.saveConfig = function(newConfig) {
   return true;
 };
 
-RichVineDB.updateAdminPassword = function(oldPassword, newPassword) {
+RichVineDB.updateAdminPassword = function(oldPassword, newPassword, targetUsername = "admin", bypassOldCheck = false) {
   if (!newPassword || newPassword.length < 6) {
     return { success: false, message: "New password must be at least 6 characters." };
   }
@@ -3475,23 +3563,25 @@ RichVineDB.updateAdminPassword = function(oldPassword, newPassword) {
     ];
   }
 
-  // Strictly check if old password matches admin's CURRENT configured password
+  const targetClean = String(targetUsername || "admin").trim().toLowerCase();
   const oldPassClean = String(oldPassword || "").trim();
   const newPassClean = String(newPassword || "").trim();
-  const adminAccount = creds.find(c => c.username.toLowerCase() === "admin");
+  const targetAccount = creds.find(c => c.username.toLowerCase() === targetClean);
 
-  if (!adminAccount || adminAccount.password !== oldPassClean) {
+  if (!targetAccount) {
+    return { success: false, message: `Account '${targetUsername}' not found.` };
+  }
+
+  if (!bypassOldCheck && targetAccount.password !== oldPassClean) {
     return { success: false, message: "Current password does not match administrative records." };
   }
 
-  // Update password strictly for admin
-  adminAccount.password = newPassClean;
+  targetAccount.password = newPassClean;
 
   // Persist across all application storage layers
   try {
     localStorage.setItem("BURSARIQ_ADMIN_CREDS", JSON.stringify(creds));
 
-    // Update in main database config
     const data = RichVineDB.get();
     if (data) {
       if (!data.config) data.config = {};
@@ -3499,7 +3589,6 @@ RichVineDB.updateAdminPassword = function(oldPassword, newPassword) {
       RichVineDB.save(data);
     }
 
-    // Update in BURSARIQ_SCHOOL_CONFIG
     try {
       const cfgRaw = localStorage.getItem("BURSARIQ_SCHOOL_CONFIG");
       let cfg = cfgRaw ? JSON.parse(cfgRaw) : {};
@@ -3514,18 +3603,28 @@ RichVineDB.updateAdminPassword = function(oldPassword, newPassword) {
     console.warn("Could not save admin credentials:", e);
   }
 
-  // Log audit event
   try {
     RichVineDB.addAuditLog({
       action: "UPDATE_PASSWORD",
       entity: "ADMIN_SECURITY",
-      entityId: "admin",
+      entityId: targetClean,
       performedBy: "Root Administrator",
-      details: "Administrator password updated successfully via System Settings"
+      details: `Password updated for account '${targetClean}' via System Settings`
     });
   } catch (_) {}
 
-  return { success: true, message: "Admin password successfully updated." };
+  return { success: true, message: `Password for '${targetClean}' successfully updated.` };
+};
+
+RichVineDB.resetSuperAdminPassword = function(recoveryKey, newPassword) {
+  const expectedKey = (typeof window !== "undefined" && window.BURSARIQ_CONFIG && window.BURSARIQ_CONFIG.recoveryKey)
+    ? String(window.BURSARIQ_CONFIG.recoveryKey).trim()
+    : "DPS-ADMIN-RESET-2026";
+
+  if (!recoveryKey || String(recoveryKey).trim().toUpperCase() !== expectedKey.toUpperCase()) {
+    return { success: false, message: "Invalid Recovery Master Key. Check school.config.js for your school recovery key." };
+  }
+  return RichVineDB.updateAdminPassword("", newPassword, "admin", true);
 };
 
 // ── Teacher Management Methods ────────────────────────────────────────────────
