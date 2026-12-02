@@ -10,6 +10,7 @@ import {
   persistentLocalCache,
   persistentMultipleTabManager,
   doc,
+  getDoc,
   setDoc,
   deleteDoc,
   collection,
@@ -790,6 +791,43 @@ window.RichVineFirebase = {
     }
   },
 
+  _applyCloudConfig(cfgData) {
+    if (!cfgData || typeof cfgData !== "object") return;
+    try {
+      if (Array.isArray(cfgData.adminCredentials) && cfgData.adminCredentials.length > 0) {
+        localStorage.setItem("BURSARIQ_ADMIN_CREDS", JSON.stringify(cfgData.adminCredentials));
+      }
+      const existingCfg = JSON.parse(localStorage.getItem("BURSARIQ_SCHOOL_CONFIG") || "{}");
+      const mergedCfg = Object.assign({}, existingCfg, cfgData);
+      localStorage.setItem("BURSARIQ_SCHOOL_CONFIG", JSON.stringify(mergedCfg));
+      if (typeof window !== "undefined" && window.BURSARIQ_CONFIG) {
+        Object.assign(window.BURSARIQ_CONFIG, cfgData);
+      }
+      if (window.RichVineDB) {
+        const localDb = window.RichVineDB.get();
+        if (localDb) {
+          localDb.config = Object.assign({}, localDb.config || {}, cfgData);
+          window.RichVineDB.save(localDb);
+        }
+      }
+    } catch (e) {
+      console.warn("[Firebase] Error applying cloud config:", e.message);
+    }
+  },
+
+  async syncSchoolConfigOnly() {
+    if (!db) return;
+    try {
+      const snap = await getDoc(doc(db, "schoolConfig", "current"));
+      if (snap.exists()) {
+        this._applyCloudConfig(snap.data());
+        console.log("[Firebase] Synced schoolConfig & adminCredentials from cloud.");
+      }
+    } catch (e) {
+      console.warn("[Firebase] syncSchoolConfigOnly note:", e.message);
+    }
+  },
+
   async saveLog(log) {
     // Audit logs are stored & pruned in RichVineDB (localStorage).
     // Cloud writes to Firestore "auditLogs" are disabled to protect free tier quotas.
@@ -1405,6 +1443,13 @@ window.RichVineFirebase = {
       }
       this._setSyncStatus("synced", "Cloud Synced");
     }, e => console.warn("[Realtime] weeklyPerformance sync warning:", e.message));
+
+    // 15. Listen for School Config & Admin Credentials Realtime
+    onSnapshot(doc(db, "schoolConfig", "current"), snap => {
+      if (snap.exists()) {
+        this._applyCloudConfig(snap.data());
+      }
+    }, e => console.warn("[Realtime] schoolConfig sync warning:", e.message));
   }
 };
 
@@ -1418,6 +1463,12 @@ if (typeof window !== "undefined") {
         window.RichVineFirebase.syncWithCloud(false);
       }
     }, 800);
+  } else if (path.includes("admin") || path.includes("login.html")) {
+    setTimeout(() => {
+      if (window.RichVineFirebase && window.RichVineFirebase.syncSchoolConfigOnly) {
+        window.RichVineFirebase.syncSchoolConfigOnly();
+      }
+    }, 200);
   } else if (path.includes("teacher-portal")) {
     setTimeout(() => {
       if (window.RichVineFirebase && window.RichVineFirebase.syncWithCloud) {

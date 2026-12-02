@@ -25,7 +25,7 @@ function getActiveAdminCredentials() {
   // 2. Check main database config
   if (!list) {
     try {
-      const dbRaw = localStorage.getItem("richvine_bursar_db_v6");
+      const dbRaw = localStorage.getItem("DPS_PORTAL_SCHOOLS_DB_V2") || localStorage.getItem("richvine_bursar_db_v6");
       if (dbRaw) {
         const db = JSON.parse(dbRaw);
         if (db && db.config && Array.isArray(db.config.adminCredentials) && db.config.adminCredentials.length > 0) {

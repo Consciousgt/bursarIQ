@@ -3648,6 +3648,10 @@ RichVineDB.updateAdminPassword = function(oldPassword, newPassword, targetUserna
     if (typeof window !== "undefined" && window.BURSARIQ_CONFIG) {
       window.BURSARIQ_CONFIG.adminCredentials = creds;
     }
+
+    if (typeof window !== "undefined" && window.RichVineFirebase && window.RichVineFirebase.saveSchoolConfig) {
+      window.RichVineFirebase.saveSchoolConfig({ adminCredentials: creds });
+    }
   } catch (e) {
     console.warn("Could not save admin credentials:", e);
   }
