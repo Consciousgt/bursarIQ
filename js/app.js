@@ -2266,7 +2266,7 @@ const RichVineApp = (() => {
     if (!typeEl || !hintEl) return;
     const isNew = typeEl.value === "New";
     hintEl.textContent = isNew
-      ? "Compulsory: Tuition, Form, Exam Fee, LIN, Report Fee, Development Levy"
+      ? "Compulsory: Tuition, Form, Exam Fee, LIN, Report Fee, Development Levy, Portal"
       : "Compulsory: Tuition, LIN, Portal, Caution Fee";
     _renderCompulsoryGrid("enroll-compulsory-fees-grid", typeEl.value, {}, "enroll-comp-fee-input", "RichVineApp.updateEnrollTotalAmount()");
     updateEnrollTotalAmount();

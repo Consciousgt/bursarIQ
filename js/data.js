@@ -735,7 +735,7 @@ class RichVineDB {
       caution_fee: "Caution Fee"
     };
     const requiredIds = type === "New"
-      ? ["tuition", "admission_form", "entrance_exam_fee", "lin_fee", "report_fee", "development_levy"]
+      ? ["tuition", "admission_form", "entrance_exam_fee", "lin_fee", "report_fee", "development_levy", "portal_fee"]
       : ["tuition", "lin_fee", "portal_fee", "caution_fee"];
     return {
       learnerType: type,
