@@ -732,7 +732,7 @@ class RichVineDB {
       report_fee: { label: "Report Fee", defaultAmount: 0 },
       development_levy: { label: "Development Levy", defaultAmount: 2000 },
       portal_fee: { label: "Portal", defaultAmount: 3000 },
-      caution_fee: { label: "Caution Fee", defaultAmount: 0 }
+      caution_fee: { label: "Caution Fee", defaultAmount: 2000 }
     };
     const requiredIds = type === "New"
       ? ["tuition", "admission_form", "entrance_exam_fee", "lin_fee", "report_fee", "development_levy", "portal_fee"]
