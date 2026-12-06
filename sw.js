@@ -2,7 +2,7 @@
  * BursarIQ Service Worker
  * Offline-first app shell caching for Desktop, Tablet, iOS & Android PWAs
  */
-const CACHE_NAME = 'bursariq-v7-20261206';
+const CACHE_NAME = 'bursariq-v8-20261206';
 const OFFLINE_URL = './index.html';
 
 const PRE_CACHE = [
@@ -11,9 +11,6 @@ const PRE_CACHE = [
   './login.html',
   './dashboard.html',
   './admin/index.html',
-  './teacher-login.html',
-  './teacher-portal.html',
-  './cbt/index.html',
   './css/custom.css',
   './school.config.js',
   './js/data.js',

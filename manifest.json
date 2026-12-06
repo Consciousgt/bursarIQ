@@ -2,7 +2,7 @@
   "id": "./",
   "name": "De Portal Schools Portal",
   "short_name": "De Portal",
-  "description": "De Portal Schools Institutional Operating System — Integrated Bursary, Attendance, Examination Broadsheets, and CBT Platform powered by BursarIQ",
+  "description": "De Portal Schools Financial & Accounting Operating System — Integrated Bursary, Bookkeeping, Stock Inventory & Multi-Session Financial Ledger powered by BursarIQ",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
@@ -32,21 +32,15 @@
   ],
   "shortcuts": [
     {
-      "name": "Admin Portal",
-      "short_name": "Admin",
+      "name": "Admin & Bursary Portal",
+      "short_name": "Admin Portal",
       "url": "./login.html",
       "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "Teacher Portal",
-      "short_name": "Teachers",
-      "url": "./teacher-login.html",
-      "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
-    },
-    {
-      "name": "Student CBT",
-      "short_name": "CBT Exam",
-      "url": "./cbt/index.html",
+      "name": "Financial Dashboard",
+      "short_name": "Dashboard",
+      "url": "./dashboard.html",
       "icons": [{ "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]

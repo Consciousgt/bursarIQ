@@ -281,81 +281,10 @@ const DEFAULT_DATA = {
   stocks: [],
   stockSales: [],
   stockRestocks: [],
-  cbtSubmissions: [],
-  cbtAssessments: [],
+  sessionSnapshots: [],
   staff: [],
   salaries: [],
   staffLoans: [],
-  weeklyPerformance: [],
-    teachers: [
-    {
-      id: "TCH-001",
-      staffId: "STF/003",
-      name: "Mr. Emmanuel Adebayo",
-      phone: "08012345678",
-      password: "password123",
-      assignedClass: "SS 1 (Art, Commercial, Science)",
-      assignedClasses: ["SS 1 (Art, Commercial, Science)", "SSS 1 Science", "SSS 1 Art", "SSS 1 Commercial"],
-      role: "Class & Subject Teacher",
-      subjects: ["Mathematics", "Physics"],
-      status: "Active",
-      createdAt: 1729000000000
-    },
-    {
-      id: "TCH-002",
-      staffId: "STF/004",
-      name: "Mrs. Funmilayo Adeleke",
-      phone: "08023456789",
-      password: "password123",
-      assignedClass: "JSS 2",
-      assignedClasses: ["JSS 1", "JSS 2", "JSS 3"],
-      role: "Class & Subject Teacher",
-      subjects: ["English Language", "Literature in English"],
-      status: "Active",
-      createdAt: 1729000001000
-    },
-    {
-      id: "TCH-003",
-      staffId: "STF/005",
-      name: "Mr. Chukwudi Okafor",
-      phone: "08034567890",
-      password: "password123",
-      assignedClass: "SS 2 (Art, Commercial, Science)",
-      assignedClasses: ["SS 2 (Art, Commercial, Science)", "SSS 2 Commercial", "SSS 2 Art", "SSS 2 Science"],
-      role: "Class & Subject Teacher",
-      subjects: ["Economics", "Commerce"],
-      status: "Active",
-      createdAt: 1729000002000
-    },
-    {
-      id: "TCH-004",
-      staffId: "STF/006",
-      name: "Dr. (Mrs) Ngozi Eze",
-      phone: "08045678901",
-      password: "password123",
-      assignedClass: "None",
-      assignedClasses: ["SSS 1 Science", "SSS 2 Science", "SSS 3 Science"],
-      role: "Subject Teacher",
-      subjects: ["Biology", "Chemistry"],
-      status: "Active",
-      createdAt: 1729000003000
-    },
-    {
-      id: "TCH-005",
-      staffId: "STF/007",
-      name: "Mrs. Adeola Bakare",
-      phone: "08056789012",
-      password: "password123",
-      assignedClass: "Creche / Preparatory I",
-      assignedClasses: ["Creche / Preparatory I", "Preparatory II", "Nursery I", "Nursery II", "Primary 1"],
-      role: "Class & Subject Teacher",
-      subjects: ["Basic Science", "English Language", "Mathematics"],
-      status: "Active",
-      createdAt: 1729000004000
-    }
-  ],
-  attendance: [],
-  examRecords: [],
   tutorialStudents: [],
   tutorialPayments: [],
   auditLogs: [
@@ -375,7 +304,7 @@ class RichVineDB {
   static _getAdminUser(fallback = "Super Admin") {
     try {
       if (typeof sessionStorage !== "undefined") {
-        return RichVineDB._getAdminUser() || RichVineDB._getAdminUser() || fallback;
+        return sessionStorage.getItem("dps_admin_username") || sessionStorage.getItem("richvine_admin_username") || fallback;
       }
     } catch (e) {}
     return fallback;
@@ -412,15 +341,10 @@ class RichVineDB {
       if (!data.stocks) data.stocks = [];
       if (!data.stockSales) data.stockSales = [];
       if (!data.stockRestocks) data.stockRestocks = [];
-      if (!data.cbtSubmissions) data.cbtSubmissions = [];
-      if (!data.cbtAssessments) data.cbtAssessments = [];
+      if (!data.sessionSnapshots) data.sessionSnapshots = [];
       if (!data.staff) data.staff = [];
       if (!data.salaries) data.salaries = [];
       if (!data.staffLoans) data.staffLoans = [];
-    if (!data.teachers || data.teachers.length === 0) { data.teachers = JSON.parse(JSON.stringify(DEFAULT_DATA.teachers || [])); needsSave = true; }
-    if (!data.attendance) data.attendance = [];
-    if (!data.examRecords) data.examRecords = [];
-    if (!data.weeklyPerformance) data.weeklyPerformance = [];
     if (!data.students) data.students = [];
       if (!data.tutorialStudents) data.tutorialStudents = [];
       if (!data.tutorialPayments) data.tutorialPayments = [];
@@ -556,6 +480,61 @@ class RichVineDB {
     const db = this.get();
     db.config = { ...db.config, ...newConfig };
     this.save(db);
+  }
+
+  static _matchesPeriod(record, filter = {}, fallbackSession = "2026/2027", fallbackTerm = "1st Term") {
+    if (!record) return false;
+    if (filter.session && filter.session !== "All") {
+      if ((record.session || fallbackSession) !== filter.session) return false;
+    }
+    if (filter.term && filter.term !== "All") {
+      if ((record.term || fallbackTerm) !== filter.term) return false;
+    }
+    return true;
+  }
+
+  static _paymentInCurrentBillingPeriod(payment, student, db = null) {
+    if (!payment || !student) return false;
+    const refDb = db || this.get();
+    const curSess = refDb?.config?.currentSession || "2026/2027";
+    const curTerm = refDb?.config?.currentTerm || "1st Term";
+    const hasRollover = Array.isArray(refDb?.sessionSnapshots) && refDb.sessionSnapshots.length > 0;
+    const bSess = student.billingSession || curSess;
+    const bTerm = student.billingTerm || curTerm;
+    if (!student.billingSession && !student.billingTerm && !hasRollover) {
+      return true;
+    }
+    return (payment.session || curSess) === bSess && (payment.term || curTerm) === bTerm;
+  }
+
+  static getAvailableSessions() {
+    const db = this.get();
+    const sessions = new Set(["2026/2027"]);
+    if (db.config?.currentSession) sessions.add(db.config.currentSession);
+    [db.payments, db.expenses, db.stockSales, db.stockRestocks, db.tutorialPayments, db.salaries, db.sessionSnapshots].forEach(arr => {
+      if (Array.isArray(arr)) {
+        arr.forEach(item => { if (item && item.session) sessions.add(String(item.session).trim()); });
+      }
+    });
+    (db.students || []).forEach(s => {
+      if (s?.billingSession) sessions.add(String(s.billingSession).trim());
+      if (Array.isArray(s?.financialHistory)) {
+        s.financialHistory.forEach(h => { if (h && h.session) sessions.add(String(h.session).trim()); });
+      }
+    });
+    return [...sessions].filter(Boolean).sort((a, b) => {
+      if (a === db.config?.currentSession) return -1;
+      if (b === db.config?.currentSession) return 1;
+      return b.localeCompare(a);
+    });
+  }
+
+  static getSessionSnapshots(filter = {}) {
+    const db = this.get();
+    let list = Array.isArray(db.sessionSnapshots) ? [...db.sessionSnapshots] : [];
+    if (filter.session && filter.session !== "All") list = list.filter(s => s.session === filter.session);
+    if (filter.term && filter.term !== "All") list = list.filter(s => s.term === filter.term);
+    return list.sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
   }
 
   // ── Classes & Sections ──────────────────────────────────────────────────
@@ -749,10 +728,11 @@ class RichVineDB {
   }
 
   static getStudentCompulsoryFeeStatus(studentId) {
-    const student = this.getStudentById(studentId);
+    const db = this.get();
+    const student = (db.students || []).find(s => s.id === studentId);
     if (!student) return null;
     const rules = this.getCompulsoryFeeRules(student.learnerType || "Regular");
-    const payments = this.getPayments({ studentId });
+    const payments = this.getPayments({ studentId }).filter(p => this._paymentInCurrentBillingPeriod(p, student, db));
     const compConfig = (student.compulsoryFees && typeof student.compulsoryFees === "object") ? student.compulsoryFees : {};
 
     const parse = (v) => {
@@ -828,7 +808,8 @@ class RichVineDB {
   }
 
   static getStudentBalance(studentId) {
-    const student = this.getStudentById(studentId);
+    const db = this.get();
+    const student = (db.students || []).find(s => s.id === studentId);
     if (!student) return null;
 
     const parse = (v) => {
@@ -841,10 +822,11 @@ class RichVineDB {
     const termFee = parse(student.termFee);
 
     const allStudentPayments = this.getPayments({ studentId });
+    const periodPayments = allStudentPayments.filter(p => this._paymentInCurrentBillingPeriod(p, student, db));
     let termPaid = 0;
     let arrearsPaid = 0;
 
-    allStudentPayments.forEach(p => {
+    periodPayments.forEach(p => {
       const b = this.getPaymentBreakdown(p);
       termPaid += b.termFeePaid;
       arrearsPaid += b.arrearsRecovered;
@@ -859,7 +841,8 @@ class RichVineDB {
 
     const arrearsBalance = Math.max(0, Math.round((openingArrears - arrearsPaid) * 100) / 100);
     const termFeeBalance = Math.max(0, Math.round((termFee - termPaid) * 100) / 100);
-    const totalPaidAll = allStudentPayments.reduce((sum, p) => sum + parse(p.amount), 0);
+    const totalPaidThisPeriod = Math.round(periodPayments.reduce((sum, p) => sum + parse(p.amount), 0) * 100) / 100;
+    const totalPaidAll = Math.round(allStudentPayments.reduce((sum, p) => sum + parse(p.amount), 0) * 100) / 100;
     const compStatus = this.getStudentCompulsoryFeeStatus(student.id) || {
       learnerType: student.learnerType === "New" ? "New" : "Regular",
       items: [],
@@ -878,6 +861,9 @@ class RichVineDB {
       studentId: student.id,
       name: `${student.firstName} ${student.lastName}`,
       class: student.currentClass,
+      status: student.status || "Active",
+      billingSession: student.billingSession || db.config?.currentSession || "2026/2027",
+      billingTerm: student.billingTerm || db.config?.currentTerm || "1st Term",
       learnerType: compStatus.learnerType,
       termFeeExpected: termFee,
       termFeePaid: termPaid,
@@ -892,11 +878,91 @@ class RichVineDB {
       arrearsBalance: arrearsBalance,
       arrearsPaid: arrearsPaid,
       totalOutstanding: totalOutstanding,
+      totalPaidThisPeriod: totalPaidThisPeriod,
       totalPaidAll: totalPaidAll,
       unpaidCompulsoryFees: compStatus.unpaidFees,
       allCompulsoryPaid: compStatus.allCompulsoryPaid,
-      isCleared: isCleared
+      isCleared: isCleared,
+      financialHistoryCount: Array.isArray(student.financialHistory) ? student.financialHistory.length : 0,
+      currentTermUniqueItems: Array.isArray(student.currentTermUniqueItems) ? student.currentTermUniqueItems : []
     };
+  }
+
+  static getPeriodBalanceForStudent(studentOrId, session = "All", term = "All") {
+    const db = this.get();
+    const student = typeof studentOrId === "string" ? (db.students || []).find(s => s.id === studentOrId) : studentOrId;
+    if (!student) return null;
+    const curSess = student.billingSession || db.config?.currentSession || "2026/2027";
+    const curTerm = student.billingTerm || db.config?.currentTerm || "1st Term";
+    const currentBal = this.getStudentBalance(student.id);
+
+    const hist = Array.isArray(student.financialHistory) ? student.financialHistory : [];
+    const matching = hist.filter(h => {
+      if (session && session !== "All" && h.session !== session) return false;
+      if (term && term !== "All" && h.term !== term) return false;
+      return true;
+    });
+
+    if ((!session || session === "All" || session === curSess) && (!term || term === "All" || term === curTerm)) {
+      if (term === "All" && session && session !== "All" && matching.length > 0) {
+        const scopedPays = this.getPayments({ studentId: student.id, session, term });
+        return {
+          ...currentBal,
+          billingSession: session,
+          billingTerm: "All Terms",
+          totalPaidThisPeriod: Math.round(scopedPays.reduce((s, p) => s + (Number(p.amount) || 0), 0) * 100) / 100
+        };
+      }
+      return currentBal;
+    }
+
+    if (matching.length === 1 && term && term !== "All") {
+      const m = matching[0];
+      return {
+        ...currentBal,
+        class: m.class || student.currentClass,
+        status: m.status || student.status || "Active",
+        billingSession: m.session,
+        billingTerm: m.term,
+        termFeeExpected: Number(m.termFeeExpected) || 0,
+        termFeePaid: Number(m.termFeePaid) || 0,
+        termFeeBalance: Number(m.termFeeBalance) || 0,
+        compulsoryOtherExpected: Number(m.compulsoryOtherExpected) || 0,
+        compulsoryOtherPaid: Number(m.compulsoryOtherPaid) || 0,
+        compulsoryOtherBalance: Number(m.compulsoryOtherBalance) || 0,
+        openingArrears: Number(m.openingArrears) || 0,
+        arrearsBalance: Number(m.arrearsBalance) || 0,
+        arrearsPaid: Number(m.arrearsPaid) || 0,
+        totalOutstanding: Number(m.totalOutstanding) || 0,
+        totalPaidThisPeriod: Number(m.totalPaidInTerm) || 0,
+        totalPaidAll: currentBal.totalPaidAll,
+        isArchivedSnapshot: true
+      };
+    }
+
+    if (matching.length > 0) {
+      const latest = matching[matching.length - 1];
+      const scopedPays = this.getPayments({ studentId: student.id, session, term });
+      return {
+        ...currentBal,
+        class: latest.class || student.currentClass,
+        status: latest.status || student.status || "Active",
+        billingSession: session === "All" ? "All Sessions" : session,
+        billingTerm: term === "All" ? "All Terms" : term,
+        termFeeExpected: Math.round(matching.reduce((s, h) => s + (Number(h.termFeeExpected) || 0), 0) * 100) / 100,
+        termFeePaid: Math.round(matching.reduce((s, h) => s + (Number(h.termFeePaid) || 0), 0) * 100) / 100,
+        termFeeBalance: Number(latest.termFeeBalance) || 0,
+        openingArrears: Number(matching[0].openingArrears) || 0,
+        arrearsBalance: Number(latest.arrearsBalance) || 0,
+        arrearsPaid: Math.round(matching.reduce((s, h) => s + (Number(h.arrearsPaid) || 0), 0) * 100) / 100,
+        totalOutstanding: Number(latest.totalOutstanding) || 0,
+        totalPaidThisPeriod: Math.round(scopedPays.reduce((s, p) => s + (Number(p.amount) || 0), 0) * 100) / 100,
+        totalPaidAll: currentBal.totalPaidAll,
+        isArchivedSnapshot: true
+      };
+    }
+
+    return null;
   }
 
   static getDebtors(filter = {}) {
@@ -994,9 +1060,9 @@ class RichVineDB {
     const allPayments = Array.isArray(db.payments) ? db.payments : [];
 
     db.students.forEach(student => {
-      // Find all payments for this student, sorted chronologically
+      // Find payments in this student's current billing period, sorted chronologically
       const studentPayments = allPayments
-        .filter(p => p.studentId === student.id)
+        .filter(p => p.studentId === student.id && this._paymentInCurrentBillingPeriod(p, student, db))
         .sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
 
       // Calculate opening arrears:
@@ -1120,8 +1186,8 @@ class RichVineDB {
     if (filter.section && filter.section !== "All") {
       students = students.filter(s => s.section === filter.section);
     }
-    if (filter.status) {
-      students = students.filter(s => s.status === filter.status);
+    if (filter.status && filter.status !== "All") {
+      students = students.filter(s => (s.status || "Active") === filter.status);
     }
     return students;
   }
@@ -1221,6 +1287,10 @@ class RichVineDB {
     student.learnerType = student.learnerType === "New" ? "New" : "Regular";
     student.compulsoryFees = (student.compulsoryFees && typeof student.compulsoryFees === "object") ? student.compulsoryFees : {};
     student.status = student.status || "Active";
+    student.billingSession = student.billingSession || db.config?.currentSession || "2026/2027";
+    student.billingTerm = student.billingTerm || db.config?.currentTerm || "1st Term";
+    student.billingStartedAt = student.billingStartedAt || Date.now();
+    if (!Array.isArray(student.financialHistory)) student.financialHistory = [];
     const initialPaid = Number(student.initialPaid) || 0;
     const initialPaymentDate = student.initialPaymentDate || student.enrolledDate || new Date().toISOString().split("T")[0];
     delete student.initialPaid; // Do not store transient enrollment field on student doc
@@ -1372,6 +1442,365 @@ class RichVineDB {
     return true;
   }
 
+  // ── Permanent Financial Retention & Term/Session Rollover ────────────────
+  static setStudentStatus(id, status, reason = "") {
+    const allowed = ["Active", "Graduated", "Withdrawn", "Inactive", "Suspended"];
+    const nextStatus = allowed.includes(status) ? status : "Active";
+    const db = this.get();
+    const idx = (db.students || []).findIndex(s => s.id === id);
+    if (idx === -1) return null;
+
+    const student = db.students[idx];
+    const prevStatus = student.status || "Active";
+    student.status = nextStatus;
+    student.statusChangedAt = new Date().toISOString();
+    student.statusReason = String(reason || "").trim();
+    if (nextStatus === "Graduated" && !student.graduatedSession) {
+      student.graduatedSession = db.config?.currentSession || "2026/2027";
+      student.graduatedTerm = db.config?.currentTerm || "1st Term";
+    } else if (nextStatus === "Withdrawn" && !student.withdrawnSession) {
+      student.withdrawnSession = db.config?.currentSession || "2026/2027";
+      student.withdrawnTerm = db.config?.currentTerm || "1st Term";
+    }
+    student._pendingUpload = true;
+
+    const bal = this.getStudentBalance(id);
+    const debtNote = bal && bal.totalOutstanding > 0 ? ` (Outstanding balance preserved: ₦${bal.totalOutstanding.toLocaleString(undefined, { minimumFractionDigits: 2 })})` : "";
+    const log = this._buildLog("STUDENT_STATUS_CHANGED",
+      `Status updated for ${student.firstName} ${student.lastName} (${student.regNo}): ${prevStatus} → ${nextStatus}${student.statusReason ? ` — ${student.statusReason}` : ""}${debtNote}`
+    );
+    db.auditLogs.unshift(log);
+    this.save(db);
+
+    if (window.RichVineFirebase) {
+      window.RichVineFirebase.saveStudent && window.RichVineFirebase.saveStudent(student);
+      window.RichVineFirebase.saveLog && window.RichVineFirebase.saveLog(log);
+    }
+    return student;
+  }
+
+  static getStudentFinancialHistory(studentId) {
+    const db = this.get();
+    const student = (db.students || []).find(s => s.id === studentId);
+    if (!student) return null;
+    const currentPeriod = this.getStudentBalance(studentId);
+    const history = Array.isArray(student.financialHistory) ? [...student.financialHistory] : [];
+    const allPayments = this.getPayments({ studentId });
+    return {
+      student,
+      currentPeriod,
+      history,
+      allPayments,
+      historicalTotalPaidAll: currentPeriod ? currentPeriod.totalPaidAll : 0
+    };
+  }
+
+  static getNextClassForPromotion(currentClass, options = {}) {
+    if (!currentClass) return { nextClass: currentClass, graduated: false };
+    const jss3Target = options.jss3StreamDefault || "SSS 1 Science";
+    const map = {
+      "Creche / Preparatory I": "Preparatory II",
+      "Preparatory II": "Nursery I",
+      "Nursery I": "Nursery II",
+      "Nursery II": "Primary 1",
+      "Primary 1": "Primary 2",
+      "Primary 2": "Primary 3",
+      "Primary 3": "Primary 4",
+      "Primary 4": "Primary 5",
+      "Primary 5": options.graduatePrimary ? null : "JSS 1",
+      "JSS 1": "JSS 2",
+      "JSS 2": "JSS 3",
+      "JSS 3": options.graduateJss3 ? null : jss3Target,
+      "SS 1 (Art, Commercial, Science)": "SS 2 (Art, Commercial, Science)",
+      "SS 2 (Art, Commercial, Science)": "SS 3 (Art, Commercial, Science)",
+      "SS 3 (Art, Commercial, Science)": null,
+      "SSS 1 Science": "SSS 2 Science",
+      "SSS 1 Art": "SSS 2 Art",
+      "SSS 1 Commercial": "SSS 2 Commercial",
+      "SSS 2 Science": "SSS 3 Science",
+      "SSS 2 Art": "SSS 3 Art",
+      "SSS 2 Commercial": "SSS 3 Commercial",
+      "SSS 3 Science": null,
+      "SSS 3 Art": null,
+      "SSS 3 Commercial": null
+    };
+    if (Object.prototype.hasOwnProperty.call(map, currentClass)) {
+      const next = map[currentClass];
+      return { nextClass: next || currentClass, graduated: next === null };
+    }
+    const clean = String(currentClass).toLowerCase();
+    if (clean.includes("sss 3") || clean.includes("ss 3") || clean.includes("ss3")) {
+      return { nextClass: currentClass, graduated: true };
+    }
+    const idx = ALL_CLASSES.indexOf(currentClass);
+    if (idx === -1 || idx >= ALL_CLASSES.length - 1) {
+      return { nextClass: currentClass, graduated: false };
+    }
+    return { nextClass: ALL_CLASSES[idx + 1], graduated: false };
+  }
+
+  static previewRollover(options = {}) {
+    const db = this.get();
+    const curSess = db.config?.currentSession || "2026/2027";
+    const curTerm = db.config?.currentTerm || "1st Term";
+    const targetSession = String(options.targetSession || curSess).trim();
+    const targetTerm = String(options.targetTerm || curTerm).trim();
+    const promoteClasses = Boolean(options.promoteClasses);
+    const applyNextTermBills = options.applyNextTermBills !== false;
+    const includeUniqueItems = options.includeUniqueItems !== false;
+
+    const students = Array.isArray(db.students) ? db.students : [];
+    let activeCount = 0, exitedCount = 0, promotingCount = 0, graduatingCount = 0, debtorsCount = 0;
+    let totalArrearsToCarry = 0, totalNextTermExpected = 0, uniqueItemsAppliedCount = 0;
+
+    students.forEach(s => {
+      const st = s.status || "Active";
+      const isExited = st === "Graduated" || st === "Withdrawn" || st === "Inactive";
+      const bal = this.getStudentBalance(s.id) || { totalOutstanding: 0 };
+      const carried = Math.max(0, Number(bal.totalOutstanding) || 0);
+      totalArrearsToCarry += carried;
+      if (carried > 0) debtorsCount++;
+
+      if (isExited) {
+        exitedCount++;
+        return;
+      }
+
+      activeCount++;
+      let effectiveClass = s.currentClass;
+      let willGraduate = false;
+      if (promoteClasses) {
+        const promo = this.getNextClassForPromotion(s.currentClass, options);
+        if (promo.graduated) {
+          willGraduate = true;
+          graduatingCount++;
+        } else if (promo.nextClass !== s.currentClass) {
+          promotingCount++;
+          effectiveClass = promo.nextClass;
+        }
+      }
+
+      if (!willGraduate) {
+        const baseTuition = (applyNextTermBills && s.nextTermFee !== undefined && s.nextTermFee !== null && s.nextTermFee !== "")
+          ? (Number(s.nextTermFee) || 0)
+          : (options.classTuitionMap && options.classTuitionMap[effectiveClass] !== undefined
+              ? (Number(options.classTuitionMap[effectiveClass]) || 0)
+              : (Number(s.termFee) || 0));
+        const uniqueList = (includeUniqueItems && Array.isArray(s.nextTermUniqueItems)) ? s.nextTermUniqueItems : [];
+        if (uniqueList.length > 0) uniqueItemsAppliedCount++;
+        const uniqueSum = uniqueList.reduce((acc, it) => acc + (Number(it.amount) || 0), 0);
+        totalNextTermExpected += baseTuition + uniqueSum;
+      }
+    });
+
+    return {
+      currentSession: curSess,
+      currentTerm: curTerm,
+      targetSession,
+      targetTerm,
+      samePeriod: targetSession === curSess && targetTerm === curTerm,
+      totalStudents: students.length,
+      activeCount,
+      exitedCount,
+      promotingCount,
+      graduatingCount,
+      debtorsCount,
+      uniqueItemsAppliedCount,
+      totalArrearsToCarry: Math.round(totalArrearsToCarry * 100) / 100,
+      totalNextTermExpected: Math.round(totalNextTermExpected * 100) / 100
+    };
+  }
+
+  static rolloverTermOrSession(options = {}) {
+    const db = this.get();
+    const curSess = db.config?.currentSession || "2026/2027";
+    const curTerm = db.config?.currentTerm || "1st Term";
+    const targetSession = String(options.targetSession || curSess).trim();
+    const targetTerm = String(options.targetTerm || curTerm).trim();
+
+    if (!targetSession || !targetTerm) {
+      return { success: false, message: "Target session and term are required." };
+    }
+    if (targetSession === curSess && targetTerm === curTerm && !options.allowSamePeriod) {
+      return { success: false, message: `School is already on ${curSess} (${curTerm}). Choose a new term or session to roll over.` };
+    }
+
+    const now = Date.now();
+    const promoteClasses = Boolean(options.promoteClasses);
+    const applyNextTermBills = options.applyNextTermBills !== false;
+    const includeUniqueItems = options.includeUniqueItems !== false;
+
+    [db.payments, db.expenses, db.salaries, db.stockSales, db.stockRestocks, db.tutorialPayments].forEach(arr => {
+      if (!Array.isArray(arr)) return;
+      arr.forEach(item => {
+        if (!item) return;
+        let touched = false;
+        if (!item.session) { item.session = curSess; touched = true; }
+        if (!item.term) { item.term = curTerm; touched = true; }
+        if (touched) item._pendingUpload = true;
+      });
+    });
+
+    const outgoingSummary = this.getFinancialSummary({ session: curSess, term: curTerm });
+    const students = Array.isArray(db.students) ? db.students : [];
+    let promotedCount = 0, graduatedCount = 0, withdrawnCount = 0, totalArrearsCarried = 0;
+
+    students.forEach(student => {
+      const bal = this.getStudentBalance(student.id) || {
+        openingArrears: 0, termFeeExpected: 0, arrearsPaid: 0, termFeePaid: 0,
+        compulsoryOtherExpected: 0, compulsoryOtherPaid: 0, compulsoryOtherBalance: 0,
+        arrearsBalance: 0, termFeeBalance: 0, totalOutstanding: 0, totalPaidThisPeriod: 0
+      };
+      const prevStatus = student.status || "Active";
+      const carriedUnpaid = Math.max(0, Math.round((Number(bal.totalOutstanding) || 0) * 100) / 100);
+      totalArrearsCarried += carriedUnpaid;
+
+      if (!Array.isArray(student.financialHistory)) student.financialHistory = [];
+      const snapEntry = {
+        session: curSess,
+        term: curTerm,
+        class: student.currentClass,
+        status: prevStatus,
+        openingArrears: bal.openingArrears,
+        termFeeExpected: bal.termFeeExpected,
+        arrearsPaid: bal.arrearsPaid,
+        termFeePaid: bal.termFeePaid,
+        compulsoryOtherExpected: bal.compulsoryOtherExpected || 0,
+        compulsoryOtherPaid: bal.compulsoryOtherPaid || 0,
+        compulsoryOtherBalance: bal.compulsoryOtherBalance || 0,
+        totalPaidInTerm: bal.totalPaidThisPeriod !== undefined ? bal.totalPaidThisPeriod : bal.totalPaidAll,
+        arrearsBalance: bal.arrearsBalance,
+        termFeeBalance: bal.termFeeBalance,
+        totalOutstanding: carriedUnpaid,
+        uniqueItems: Array.isArray(student.currentTermUniqueItems) ? student.currentTermUniqueItems : [],
+        snapshotAt: now
+      };
+      const existingHistIdx = student.financialHistory.findIndex(h => h.session === curSess && h.term === curTerm);
+      if (existingHistIdx !== -1) {
+        student.financialHistory[existingHistIdx] = snapEntry;
+      } else {
+        student.financialHistory.push(snapEntry);
+      }
+
+      const isAlreadyExited = prevStatus === "Graduated" || prevStatus === "Withdrawn" || prevStatus === "Inactive";
+      if (prevStatus === "Withdrawn") withdrawnCount++;
+
+      if (isAlreadyExited) {
+        student.termFee = 0;
+        student.nextTermFee = null;
+        student.nextTermUniqueItems = [];
+        student.currentTermUniqueItems = [];
+        student.compulsoryFees = {};
+      } else {
+        let exitedNow = false;
+        if (promoteClasses) {
+          const promo = this.getNextClassForPromotion(student.currentClass, options);
+          if (promo.graduated) {
+            student.status = "Graduated";
+            student.graduatedSession = curSess;
+            student.graduatedTerm = curTerm;
+            student.graduatedClass = student.currentClass;
+            student.termFee = 0;
+            graduatedCount++;
+            exitedNow = true;
+          } else if (promo.nextClass !== student.currentClass) {
+            student.currentClass = promo.nextClass;
+            student.class = promo.nextClass;
+            student.section = getSectionByClass(promo.nextClass)?.id || student.section;
+            promotedCount++;
+          }
+          if (options.convertNewToRegular !== false && student.learnerType === "New") {
+            student.learnerType = "Regular";
+          }
+        }
+
+        if (!exitedNow) {
+          const baseTuition = (applyNextTermBills && student.nextTermFee !== undefined && student.nextTermFee !== null && student.nextTermFee !== "")
+            ? (Number(student.nextTermFee) || 0)
+            : (options.classTuitionMap && options.classTuitionMap[student.currentClass] !== undefined
+                ? (Number(options.classTuitionMap[student.currentClass]) || 0)
+                : (Number(student.termFee) || 0));
+          const uniqueList = (includeUniqueItems && Array.isArray(student.nextTermUniqueItems)) ? student.nextTermUniqueItems : [];
+          const uniqueSum = uniqueList.reduce((acc, it) => acc + (Number(it.amount) || 0), 0);
+          student.currentTermUniqueItems = JSON.parse(JSON.stringify(uniqueList));
+          student.termFee = Math.round((baseTuition + uniqueSum) * 100) / 100;
+        } else {
+          student.currentTermUniqueItems = [];
+        }
+        student.nextTermFee = null;
+        student.nextTermUniqueItems = [];
+        student.compulsoryFees = {};
+      }
+
+      student.openingArrears = carriedUnpaid;
+      student.arrears = carriedUnpaid;
+      student.billingSession = targetSession;
+      student.billingTerm = targetTerm;
+      student.billingStartedAt = now;
+      student._pendingUpload = true;
+    });
+
+    if (!Array.isArray(db.sessionSnapshots)) db.sessionSnapshots = [];
+    const snapshotRecord = {
+      id: `SNAP-${curSess.replace(/[^A-Za-z0-9]/g, "")}-${curTerm.replace(/[^A-Za-z0-9]/g, "")}-${now}`,
+      session: curSess,
+      term: curTerm,
+      nextSession: targetSession,
+      nextTerm: targetTerm,
+      totalRevenue: outgoingSummary.totalRevenue,
+      totalExpenses: outgoingSummary.totalExpenses,
+      netProfit: outgoingSummary.netProfit,
+      totalArrearsCarried: Math.round(totalArrearsCarried * 100) / 100,
+      totalStudentsSnapshotted: students.length,
+      promotedCount,
+      graduatedCount,
+      withdrawnCount,
+      timestamp: now,
+      performedBy: RichVineDB._getAdminUser("Super Admin")
+    };
+    db.sessionSnapshots.unshift(snapshotRecord);
+
+    if (!db.config) db.config = {};
+    db.config.currentSession = targetSession;
+    db.config.currentTerm = targetTerm;
+
+    this.recalculateAllStudentBalances(db);
+    const log = this._buildLog("TERM_SESSION_ROLLOVER",
+      `Rolled over ${curSess} (${curTerm}) → ${targetSession} (${targetTerm}): ${students.length} learner(s) processed, ${promotedCount} promoted, ${graduatedCount} graduated, ₦${snapshotRecord.totalArrearsCarried.toLocaleString(undefined, { minimumFractionDigits: 2 })} arrears carried forward.`
+    );
+    if (!Array.isArray(db.auditLogs)) db.auditLogs = [];
+    db.auditLogs.unshift(log);
+    this.save(db);
+
+    try {
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem("BURSARIQ_SCHOOL_CONFIG", JSON.stringify(db.config));
+      }
+      if (typeof window !== "undefined") {
+        window.BURSARIQ_CONFIG = Object.assign({}, window.BURSARIQ_CONFIG || {}, db.config);
+        window.dispatchEvent(new CustomEvent('bursariq:configUpdated', { detail: db.config }));
+      }
+    } catch (_) {}
+
+    if (window.RichVineFirebase) {
+      window.RichVineFirebase.saveSchoolConfig && window.RichVineFirebase.saveSchoolConfig(db.config);
+      window.RichVineFirebase.saveSessionSnapshot && window.RichVineFirebase.saveSessionSnapshot(snapshotRecord);
+      window.RichVineFirebase.saveStudentsBatch
+        ? window.RichVineFirebase.saveStudentsBatch(students)
+        : students.forEach(s => window.RichVineFirebase.saveStudent && window.RichVineFirebase.saveStudent(s));
+      window.RichVineFirebase.saveLog && window.RichVineFirebase.saveLog(log);
+    }
+
+    return {
+      success: true,
+      snapshot: snapshotRecord,
+      promotedCount,
+      graduatedCount,
+      totalStudents: students.length,
+      totalArrearsCarried: snapshotRecord.totalArrearsCarried
+    };
+  }
+
   // ── Payments ────────────────────────────────────────────────────────────
   static getPayments(filter = {}) {
     const db = this.get();
@@ -1390,8 +1819,7 @@ class RichVineDB {
         (Array.isArray(p.items) && p.items.some(it => this.matchPaymentCategory(it, targetCat)))
       );
     }
-    if (filter.session && filter.session !== "All") payments = payments.filter(p => p.session === filter.session);
-    if (filter.term && filter.term !== "All") payments = payments.filter(p => p.term === filter.term);
+    payments = payments.filter(p => this._matchesPeriod(p, filter));
     if (filter.startDate) payments = payments.filter(p => p.date >= filter.startDate);
     if (filter.endDate) payments = payments.filter(p => p.date <= filter.endDate);
     return payments.sort((a, b) => b.timestamp - a.timestamp);
@@ -1456,7 +1884,8 @@ class RichVineDB {
     const nextReceipt = Math.max((db.payments || []).length + 1, maxReceipt + 1);
     payment.receiptNo = payment.receiptNo || `RVCPAY/${year}/${String(nextReceipt).padStart(4, "0")}`;
     payment.timestamp = payment.timestamp || Date.now();
-    payment.session = payment.session || "2026/2027";
+    payment.session = payment.session || db.config?.currentSession || "2026/2027";
+    payment.term = payment.term || db.config?.currentTerm || "1st Term";
     payment.recordedBy = RichVineDB._getAdminUser("Super Admin");
     payment.section = getSectionByClass(payment.studentClass)?.id || "junior";
 
@@ -1636,8 +2065,7 @@ class RichVineDB {
     if (filter.section && filter.section !== "All") {
       expenses = expenses.filter(e => (e.section || "general") === filter.section || e.account === filter.section);
     }
-    if (filter.session && filter.session !== "All") expenses = expenses.filter(e => e.session === filter.session);
-    if (filter.term && filter.term !== "All") expenses = expenses.filter(e => e.term === filter.term);
+    expenses = expenses.filter(e => this._matchesPeriod(e, filter));
     if (filter.startDate) expenses = expenses.filter(e => e.date >= filter.startDate);
     if (filter.endDate) expenses = expenses.filter(e => e.date <= filter.endDate);
     return expenses.sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
@@ -1649,6 +2077,7 @@ class RichVineDB {
     if (!db.expenses) db.expenses = [];
 
     const session = db.config?.currentSession || "2026/2027";
+    const term = db.config?.currentTerm || "1st Term";
     const recordedBy = RichVineDB._getAdminUser("Super Admin");
 
     const accountsMap = {
@@ -1666,6 +2095,7 @@ class RichVineDB {
       expense.id = `EXP-${now}-${idx}-${Math.floor(Math.random() * 9999999)}`;
       expense.timestamp = now + idx;
       expense.session = expense.session || session;
+      expense.term = expense.term || term;
       expense.recordedBy = expense.recordedBy || recordedBy;
       expense.section = expense.section || "general";
       expense.account = expense.section;
@@ -1954,7 +2384,8 @@ class RichVineDB {
       salaryId,
       staffId,
       recordedBy: RichVineDB._getAdminUser("Super Admin"),
-      session: db.config?.currentSession || "2026/2027"
+      session: db.config?.currentSession || "2026/2027",
+      term: db.config?.currentTerm || "1st Term"
     };
     db.expenses.unshift(linkedExpense);
 
@@ -1978,6 +2409,8 @@ class RichVineDB {
       date,
       notes,
       expenseId,
+      session: db.config?.currentSession || "2026/2027",
+      term: db.config?.currentTerm || "1st Term",
       timestamp: now,
       createdAt: new Date().toISOString()
     };
@@ -2288,6 +2721,7 @@ class RichVineDB {
     const db = this.get();
     let sales = [...(db.stockSales || [])];
     if (filter.stockId) sales = sales.filter(s => s.stockId === filter.stockId);
+    sales = sales.filter(s => this._matchesPeriod(s, filter));
     if (filter.startDate) sales = sales.filter(s => s.date >= filter.startDate);
     if (filter.endDate) sales = sales.filter(s => s.date <= filter.endDate);
     return sales.sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
@@ -2297,6 +2731,7 @@ class RichVineDB {
     const db = this.get();
     let restocks = [...(db.stockRestocks || [])];
     if (filter.stockId) restocks = restocks.filter(r => r.stockId === filter.stockId);
+    restocks = restocks.filter(r => this._matchesPeriod(r, filter));
     if (filter.startDate) restocks = restocks.filter(r => r.date >= filter.startDate);
     if (filter.endDate) restocks = restocks.filter(r => r.date <= filter.endDate);
     return restocks.sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
@@ -2714,421 +3149,6 @@ class RichVineDB {
     };
   }
 
-  // ── CBT Submissions ──────────────────────────────────────────────────────
-  static getCbtSubmissions(filter = {}) {
-    const db = this.get();
-    let list = Array.isArray(db.cbtSubmissions) ? [...db.cbtSubmissions] : [];
-    if (filter.class && filter.class !== "All") {
-      list = list.filter(s => (typeof window !== "undefined" && window.isClassMatch)
-        ? window.isClassMatch(s.studentClass, filter.class)
-        : s.studentClass === filter.class);
-    }
-    if (filter.baseClass && filter.baseClass !== "All") {
-      list = list.filter(s => s.baseClass === filter.baseClass);
-    }
-    if (filter.studentId) {
-      list = list.filter(s => s.studentId === filter.studentId);
-    }
-    if (filter.assessmentId) {
-      list = list.filter(s => s.assessmentId === filter.assessmentId);
-    }
-    if (filter.subject && filter.subject !== "All") {
-      list = list.filter(s => (s.subject || "").toLowerCase() === filter.subject.toLowerCase());
-    }
-    return list.sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
-  }
-
-  static getCbtSubmissionByStudent(identifier, assessmentOrSubject = null) {
-    if (!identifier) return null;
-    const cleanId = String(identifier).trim().toLowerCase();
-    const cleanAlphanum = cleanId.replace(/[^A-Za-z0-9]/g, "");
-    const db = this.get();
-    const list = Array.isArray(db.cbtSubmissions) ? db.cbtSubmissions : [];
-    return list.find(s => {
-      const sId = (s.studentId || "").toLowerCase();
-      const sReg = (s.regNo || "").toLowerCase();
-      const sRegAlpha = sReg.replace(/[^A-Za-z0-9]/g, "");
-      const idMatch = sId === cleanId || sReg === cleanId || (cleanAlphanum && sRegAlpha === cleanAlphanum);
-      if (!idMatch) return false;
-      if (assessmentOrSubject) {
-        if (s.assessmentId && s.assessmentId === assessmentOrSubject) return true;
-        if ((s.subject || "").toLowerCase() === String(assessmentOrSubject).toLowerCase() && !s.assessmentId) return true;
-        return false;
-      }
-      return true;
-    }) || null;
-  }
-
-  static saveCbtSubmission(submission) {
-    if (!submission || !submission.studentId) return { success: false, error: "Invalid submission data" };
-    const db = this.get();
-    if (!db.cbtSubmissions) db.cbtSubmissions = [];
-
-    // Enforce single attempt rule scoped to assessmentId (or subject if legacy)
-    const scopeKey = submission.assessmentId || submission.subject || null;
-    const existing = this.getCbtSubmissionByStudent(submission.studentId, scopeKey) ||
-      (submission.regNo ? this.getCbtSubmissionByStudent(submission.regNo, scopeKey) : null);
-    if (existing && existing.id !== submission.id) {
-      return { success: false, error: "Student has already completed this assessment", submission: existing };
-    }
-
-    if (!submission.id) {
-      const asmSuffix = submission.assessmentId ? `-${submission.assessmentId.replace(/[^A-Za-z0-9]/g, "").slice(-6)}` : "";
-      submission.id = `CBT-${submission.studentId.replace(/[^A-Za-z0-9]/g, "")}${asmSuffix}-${Date.now()}`;
-    }
-    submission.timestamp = submission.timestamp || Date.now();
-    submission.submittedAt = submission.submittedAt || new Date().toISOString();
-    submission.status = submission.status || "Completed";
-
-    const idx = db.cbtSubmissions.findIndex(s => s.id === submission.id);
-    if (idx !== -1) {
-      db.cbtSubmissions[idx] = { ...db.cbtSubmissions[idx], ...submission };
-    } else {
-      db.cbtSubmissions.unshift(submission);
-    }
-
-    const log = this._buildLog("CBT_EXAM_SUBMITTED",
-      `CBT Submission: ${submission.studentName} (${submission.studentClass}) - ${submission.subject || 'General'} scored ${submission.score}/${submission.totalQuestions} (${submission.percentage}%) - Grade: ${submission.grade}`
-    );
-    if (!db.auditLogs) db.auditLogs = [];
-    db.auditLogs.unshift(log);
-
-    this.save(db);
-
-    if (window.RichVineFirebase && window.RichVineFirebase.saveCbtSubmission) {
-      window.RichVineFirebase.saveCbtSubmission(submission);
-      if (window.RichVineFirebase.saveLog) window.RichVineFirebase.saveLog(log);
-    }
-
-    return { success: true, submission };
-  }
-
-  static deleteCbtSubmission(id) {
-    const db = this.get();
-    if (!db.cbtSubmissions) return false;
-    const item = db.cbtSubmissions.find(s => s.id === id);
-    if (!item) return false;
-
-    db.cbtSubmissions = db.cbtSubmissions.filter(s => s.id !== id);
-    if (!db._pendingDeletes) db._pendingDeletes = [];
-    db._pendingDeletes.push({ col: "cbtSubmissions", id });
-
-    const log = this._buildLog("CBT_EXAM_RESET",
-      `Reset CBT attempt for ${item.studentName} (${item.studentClass}) - Previous Score: ${item.score}/${item.totalQuestions}`
-    );
-    if (!db.auditLogs) db.auditLogs = [];
-    db.auditLogs.unshift(log);
-
-    this.save(db);
-
-    if (window.RichVineFirebase) {
-      if (window.RichVineFirebase.deleteCbtSubmission) window.RichVineFirebase.deleteCbtSubmission(id);
-      if (window.RichVineFirebase.saveLog) window.RichVineFirebase.saveLog(log);
-    }
-    return true;
-  }
-
-  // ── CBT Assessments (Assignments, Tests & Exams Manager) ─────────────────
-  static getAssessmentEffectiveStatus(asm) {
-    if (!asm) return "Closed";
-    if (asm.status === "Closed") return "Closed";
-    if (asm.deadline) {
-      const now = Date.now();
-      const exp = new Date(asm.deadline).getTime();
-      if (!isNaN(exp) && now > exp) return "Expired";
-    }
-    return asm.status || "Active";
-  }
-
-  static getAssessments(filter = {}) {
-    const db = this.get();
-    let list = Array.isArray(db.cbtAssessments) ? db.cbtAssessments.map(a => ({
-      ...a,
-      effectiveStatus: this.getAssessmentEffectiveStatus(a)
-    })) : [];
-
-    if (filter.class && filter.class !== "All") {
-      list = list.filter(a => {
-        const targets = Array.isArray(a.targetClasses) && a.targetClasses.length > 0
-          ? a.targetClasses
-          : (a.targetClass ? String(a.targetClass).split(",").map(s => s.trim()).filter(Boolean) : ["All"]);
-        if (targets.some(tc => tc.toLowerCase() === "all")) return true;
-        return targets.some(tc => {
-          if (typeof window !== "undefined" && window.isClassMatch) {
-            return window.isClassMatch(filter.class, tc);
-          }
-          return tc.toLowerCase() === filter.class.toLowerCase();
-        });
-      });
-    }
-    if (filter.subject && filter.subject !== "All") {
-      list = list.filter(a => (a.subject || "").toLowerCase() === filter.subject.toLowerCase());
-    }
-    if (filter.teacherId) {
-      list = list.filter(a => a.teacherId === filter.teacherId);
-    }
-    if (filter.teacherPhone) {
-      list = list.filter(a => (a.teacherPhone || "").replace(/\D/g, "") === String(filter.teacherPhone).replace(/\D/g, ""));
-    }
-    if (filter.status && filter.status !== "All") {
-      list = list.filter(a => a.effectiveStatus === filter.status);
-    }
-    return list.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
-  }
-
-  static getAssessmentById(id) {
-    if (!id) return null;
-    const db = this.get();
-    const asm = (db.cbtAssessments || []).find(a => a.id === id);
-    if (!asm) return null;
-    return { ...asm, effectiveStatus: this.getAssessmentEffectiveStatus(asm) };
-  }
-
-  static saveAssessment(assessmentData) {
-    if (!assessmentData || !assessmentData.title || !assessmentData.subject) {
-      return { success: false, error: "Title and Subject are required" };
-    }
-    const db = this.get();
-    if (!db.cbtAssessments) db.cbtAssessments = [];
-
-    const nowIso = new Date().toISOString();
-    const questions = Array.isArray(assessmentData.questions) ? assessmentData.questions : [];
-    const objQuestions = questions.filter(q => (q.type || "objective") === "objective");
-    const theoryQuestions = questions.filter(q => q.type === "theory");
-
-    const shuffleCount = Number(assessmentData.shuffleCount || 0);
-    const activeObjCount = (shuffleCount > 0 && shuffleCount < objQuestions.length) ? shuffleCount : objQuestions.length;
-    const objMarksPerQ = Number(assessmentData.objectiveMarksPerQuestion || 1);
-    const objectiveTotalMarks = assessmentData.objectiveTotalMarks !== undefined
-      ? Number(assessmentData.objectiveTotalMarks)
-      : objQuestions.slice(0, activeObjCount).reduce((sum, q) => sum + (Number(q.marks) || objMarksPerQ), 0);
-    const theoryTotalMarks = assessmentData.theoryTotalMarks !== undefined
-      ? Number(assessmentData.theoryTotalMarks)
-      : theoryQuestions.reduce((sum, q) => sum + (Number(q.maxMarks || q.marks) || 10), 0);
-
-    const existingIdx = assessmentData.id ? db.cbtAssessments.findIndex(a => a.id === assessmentData.id) : -1;
-    const existing = existingIdx !== -1 ? db.cbtAssessments[existingIdx] : null;
-
-    const normalizedClasses = Array.isArray(assessmentData.targetClasses) && assessmentData.targetClasses.length > 0
-      ? assessmentData.targetClasses.map(c => String(c).trim()).filter(Boolean)
-      : (assessmentData.targetClass ? String(assessmentData.targetClass).split(",").map(c => c.trim()).filter(Boolean) : ["All"]);
-    const targetClassDisplay = normalizedClasses.includes("All") ? "All" : normalizedClasses.join(", ");
-
-    const record = {
-      ...(existing || {}),
-      ...assessmentData,
-      targetClasses: normalizedClasses.includes("All") ? ["All"] : normalizedClasses,
-      targetClass: targetClassDisplay,
-      id: assessmentData.id || `ASM-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
-      status: assessmentData.status || (existing ? existing.status : "Active"),
-      objectiveCount: objQuestions.length,
-      theoryCount: theoryQuestions.length,
-      activeObjectiveCount: activeObjCount,
-      objectiveTotalMarks,
-      theoryTotalMarks,
-      totalMarks: objectiveTotalMarks + theoryTotalMarks,
-      createdAt: existing ? existing.createdAt : nowIso,
-      updatedAt: nowIso
-    };
-
-    if (existingIdx !== -1) {
-      db.cbtAssessments[existingIdx] = record;
-    } else {
-      db.cbtAssessments.unshift(record);
-    }
-
-    const log = this._buildLog("CBT_ASSESSMENT_SAVED",
-      `${existing ? "Updated" : "Created"} CBT ${record.type || "Assessment"}: "${record.title}" (${record.subject} - ${record.targetClass})`
-    );
-    if (!db.auditLogs) db.auditLogs = [];
-    db.auditLogs.unshift(log);
-
-    this.save(db);
-    if (window.RichVineFirebase && window.RichVineFirebase.saveCbtAssessment) {
-      window.RichVineFirebase.saveCbtAssessment(record);
-      if (window.RichVineFirebase.saveLog) window.RichVineFirebase.saveLog(log);
-    }
-    return { success: true, assessment: { ...record, effectiveStatus: this.getAssessmentEffectiveStatus(record) } };
-  }
-
-  static updateAssessmentDeadline(id, newDeadline, status = "Active") {
-    const db = this.get();
-    if (!db.cbtAssessments) return { success: false, error: "Assessment not found" };
-    const idx = db.cbtAssessments.findIndex(a => a.id === id);
-    if (idx === -1) return { success: false, error: "Assessment not found" };
-
-    db.cbtAssessments[idx].deadline = newDeadline;
-    db.cbtAssessments[idx].status = status;
-    db.cbtAssessments[idx].updatedAt = new Date().toISOString();
-
-    const record = db.cbtAssessments[idx];
-    const log = this._buildLog("CBT_ASSESSMENT_EXTENDED",
-      `Extended/Reopened "${record.title}" (${record.subject}) until ${newDeadline}`
-    );
-    if (!db.auditLogs) db.auditLogs = [];
-    db.auditLogs.unshift(log);
-
-    this.save(db);
-    if (window.RichVineFirebase && window.RichVineFirebase.saveCbtAssessment) {
-      window.RichVineFirebase.saveCbtAssessment(record);
-      if (window.RichVineFirebase.saveLog) window.RichVineFirebase.saveLog(log);
-    }
-    return { success: true, assessment: { ...record, effectiveStatus: this.getAssessmentEffectiveStatus(record) } };
-  }
-
-  static deleteAssessment(id) {
-    const db = this.get();
-    if (!db.cbtAssessments) return false;
-    const item = db.cbtAssessments.find(a => a.id === id);
-    if (!item) return false;
-
-    db.cbtAssessments = db.cbtAssessments.filter(a => a.id !== id);
-    if (!db._pendingDeletes) db._pendingDeletes = [];
-    db._pendingDeletes.push({ col: "cbtAssessments", id });
-
-    const log = this._buildLog("CBT_ASSESSMENT_DELETED",
-      `Deleted CBT Assessment: "${item.title}" (${item.subject} - ${item.targetClass})`
-    );
-    if (!db.auditLogs) db.auditLogs = [];
-    db.auditLogs.unshift(log);
-
-    this.save(db);
-    if (window.RichVineFirebase) {
-      if (window.RichVineFirebase.deleteCbtAssessment) window.RichVineFirebase.deleteCbtAssessment(id);
-      if (window.RichVineFirebase.saveLog) window.RichVineFirebase.saveLog(log);
-    }
-    return true;
-  }
-
-  static saveTheoryScore(assessmentId, studentId, theoryScore, remark = "") {
-    const asm = this.getAssessmentById(assessmentId);
-    if (!asm) return { success: false, error: "Assessment not found" };
-
-    const db = this.get();
-    if (!db.cbtSubmissions) db.cbtSubmissions = [];
-    const students = Array.isArray(db.students) ? db.students : [];
-    const student = students.find(s => s.id === studentId || s.regNo === studentId);
-    if (!student) return { success: false, error: "Student not found" };
-
-    const maxTheory = Number(asm.theoryTotalMarks || 0);
-    const validTheory = Math.max(0, Math.min(maxTheory, Number(theoryScore) || 0));
-
-    let subIdx = db.cbtSubmissions.findIndex(s => s.assessmentId === assessmentId && s.studentId === student.id);
-    let sub;
-    if (subIdx !== -1) {
-      sub = { ...db.cbtSubmissions[subIdx] };
-    } else {
-      sub = {
-        id: `CBT-${student.id.replace(/[^A-Za-z0-9]/g, "")}-${assessmentId.replace(/[^A-Za-z0-9]/g, "").slice(-6)}-${Date.now()}`,
-        assessmentId: asm.id,
-        assessmentTitle: asm.title,
-        studentId: student.id,
-        regNo: student.regNo || student.id,
-        studentName: student.fullName || `${student.firstName || ""} ${student.lastName || ""}`.trim(),
-        studentClass: student.currentClass || student.class || asm.targetClass,
-        subject: asm.subject,
-        term: asm.term || "1st Term",
-        session: asm.session || "2026/2027",
-        targetCategory: asm.targetCategory || "ca1",
-        format: asm.format || "theory",
-        objectiveScore: 0,
-        objectiveTotal: Number(asm.objectiveTotalMarks || 0),
-        totalQuestions: Number(asm.objectiveCount || 0),
-        timestamp: Date.now(),
-        submittedAt: new Date().toISOString()
-      };
-    }
-
-    const objScore = Number(sub.objectiveScore !== undefined ? sub.objectiveScore : (sub.score || 0));
-    const totalPossible = Number(asm.totalMarks || ((Number(asm.objectiveTotalMarks || 0)) + maxTheory)) || 100;
-    const totalScore = objScore + validTheory;
-    const percentage = totalPossible > 0 ? Math.round((totalScore / totalPossible) * 100) : 0;
-    const gradeInfo = this.calculateGrade(percentage);
-
-    sub.objectiveScore = objScore;
-    sub.theoryScore = validTheory;
-    sub.theoryMaxScore = maxTheory;
-    sub.theoryGraded = true;
-    sub.theoryRemark = remark || sub.theoryRemark || gradeInfo.remark;
-    sub.totalScore = totalScore;
-    sub.totalPossible = totalPossible;
-    sub.percentage = percentage;
-    sub.grade = gradeInfo.grade;
-    sub.status = "Fully Graded";
-    sub.updatedAt = new Date().toISOString();
-
-    if (subIdx !== -1) {
-      db.cbtSubmissions[subIdx] = sub;
-    } else {
-      db.cbtSubmissions.unshift(sub);
-    }
-
-    this.save(db);
-    if (window.RichVineFirebase && window.RichVineFirebase.saveCbtSubmission) {
-      window.RichVineFirebase.saveCbtSubmission(sub);
-    }
-    return { success: true, submission: sub };
-  }
-
-  static commitAssessmentScoresToBroadsheet(assessmentId) {
-    const asm = this.getAssessmentById(assessmentId);
-    if (!asm) return { success: false, error: "Assessment not found", count: 0 };
-
-    const db = this.get();
-    const submissions = (db.cbtSubmissions || []).filter(s => s.assessmentId === assessmentId);
-    if (submissions.length === 0) return { success: false, error: "No submissions found for this assessment", count: 0 };
-
-    const targetCategory = asm.targetCategory || "ca1";
-    const categoryMax = targetCategory === "exam" ? 60 : 20;
-    const totalPossible = Number(asm.totalMarks || 100) || 100;
-    let count = 0;
-
-    submissions.forEach(sub => {
-      const rawTotal = sub.totalScore !== undefined
-        ? Number(sub.totalScore)
-        : (Number(sub.objectiveScore !== undefined ? sub.objectiveScore : (sub.score || 0)) + Number(sub.theoryScore || 0));
-      const scaled = Math.min(categoryMax, Math.max(0, Math.round((rawTotal / totalPossible) * categoryMax)));
-
-      const payload = {
-        studentId: sub.studentId,
-        studentName: sub.studentName,
-        className: sub.studentClass,
-        subject: asm.subject,
-        term: asm.term || "1st Term",
-        session: asm.session || (db.config?.currentSession || "2026/2027")
-      };
-      payload[targetCategory] = scaled;
-
-      if (this.saveExamRecord(payload)) {
-        sub.scaledScore = scaled;
-        sub.syncedToBroadsheet = true;
-        count++;
-      }
-    });
-
-    // Re-read fresh DB after saveExamRecord calls and update submission sync flags
-    const freshDb = this.get();
-    (freshDb.cbtSubmissions || []).forEach(s => {
-      const matched = submissions.find(x => x.id === s.id);
-      if (matched) {
-        s.scaledScore = matched.scaledScore;
-        s.syncedToBroadsheet = true;
-      }
-    });
-    const log = this._buildLog("CBT_BROADSHEET_SYNC",
-      `Committed ${count} scores from "${asm.title}" (${asm.subject}) to ${targetCategory.toUpperCase()} broadsheet & report cards`
-    );
-    if (!freshDb.auditLogs) freshDb.auditLogs = [];
-    freshDb.auditLogs.unshift(log);
-    this.save(freshDb);
-
-    if (window.RichVineFirebase && window.RichVineFirebase.saveLog) {
-      window.RichVineFirebase.saveLog(log);
-    }
-    return { success: true, count };
-  }
-
-
   // ══════════════════════════════════════════════════════════════════════════
   // ── TUTORIAL SECTION & STAKEHOLDERS REVENUE (JSS3 BECE & SS3 WAEC) ───────
   // ══════════════════════════════════════════════════════════════════════════
@@ -3292,6 +3312,7 @@ class RichVineDB {
     if (filter.month && filter.month !== "All") {
       list = list.filter(p => p.month === filter.month || (Array.isArray(p.monthsCovered) && p.monthsCovered.includes(filter.month)));
     }
+    list = list.filter(p => this._matchesPeriod(p, filter));
     if (filter.startDate) {
       list = list.filter(p => p.date >= filter.startDate);
     }
@@ -3345,6 +3366,8 @@ class RichVineDB {
       amount: amount,
       paymentMethod: data.paymentMethod || "Bank Transfer",
       reference: String(data.reference || "").trim(),
+      session: data.session || db.config?.currentSession || "2026/2027",
+      term: data.term || db.config?.currentTerm || "1st Term",
       date: data.date || new Date().toISOString().slice(0, 10),
       recordedBy: data.recordedBy || RichVineDB._getAdminUser("Super Admin"),
       notes: String(data.notes || "").trim(),
@@ -3537,15 +3560,10 @@ class RichVineDB {
     clean.stocks = [];
     clean.stockSales = [];
     clean.stockRestocks = [];
-    clean.cbtSubmissions = [];
-    clean.cbtAssessments = [];
+    clean.sessionSnapshots = [];
     clean.staff = [];
     clean.salaries = [];
     clean.staffLoans = [];
-    clean.teachers = JSON.parse(JSON.stringify(DEFAULT_DATA.teachers || []));
-    clean.attendance = [];
-    clean.examRecords = [];
-    clean.weeklyPerformance = [];
     clean.tutorialStudents = [];
     clean.tutorialPayments = [];
     clean.auditLogs = [{
@@ -3717,467 +3735,6 @@ RichVineDB.resetSuperAdminPassword = function(recoveryKey, newPassword) {
   }
   return RichVineDB.updateAdminPassword("", newPassword, "admin", true);
 };
-
-// ── Teacher Management Methods ────────────────────────────────────────────────
-RichVineDB.getTeachers = function() {
-  const data = RichVineDB.get();
-  return data.teachers || [];
-};
-
-RichVineDB.getTeacherById = function(id) {
-  return RichVineDB.getTeachers().find(t => t.id === id) || null;
-};
-
-RichVineDB.getTeacherByPhone = function(phone) {
-  return RichVineDB.getTeachers().find(t => t.phone === String(phone).trim()) || null;
-};
-
-RichVineDB.saveTeacher = function(teacherData) {
-  const data = RichVineDB.get();
-  if (!data.teachers) data.teachers = [];
-  let savedTeacher;
-  if (teacherData.id) {
-    const idx = data.teachers.findIndex(t => t.id === teacherData.id);
-    if (idx !== -1) {
-      savedTeacher = { ...data.teachers[idx], ...teacherData, updatedAt: new Date().toISOString() };
-      data.teachers[idx] = savedTeacher;
-    } else {
-      savedTeacher = { ...teacherData, createdAt: new Date().toISOString() };
-      data.teachers.push(savedTeacher);
-    }
-  } else {
-    savedTeacher = {
-      id: 'TCH-' + Date.now(),
-      ...teacherData,
-      status: teacherData.status || 'active',
-      createdAt: new Date().toISOString()
-    };
-    data.teachers.push(savedTeacher);
-  }
-  RichVineDB.save(data);
-  if (typeof window !== "undefined" && window.RichVineFirebase && window.RichVineFirebase.saveTeacher) {
-    window.RichVineFirebase.saveTeacher(savedTeacher);
-  }
-  return true;
-};
-
-RichVineDB.deleteTeacher = function(id) {
-  const data = RichVineDB.get();
-  if (!data.teachers) return false;
-  data.teachers = data.teachers.filter(t => t.id !== id);
-  RichVineDB.save(data);
-  return true;
-};
-
-RichVineDB.authenticateTeacher = function(phone, password) {
-  const teacher = RichVineDB.getTeacherByPhone(phone);
-  if (!teacher) return { success: false, message: 'Phone number not found.' };
-  if (teacher.status && teacher.status.toLowerCase() === 'suspended') return { success: false, message: 'Account suspended. Contact admin.' };
-  if (teacher.password !== String(password).trim()) return { success: false, message: 'Incorrect password.' };
-  return { success: true, teacher };
-};
-
-RichVineDB.updateTeacherPassword = function(phoneOrId, oldPassword, newPassword) {
-  const data = RichVineDB.get();
-  if (!data.teachers) data.teachers = [];
-  const teacher = data.teachers.find(t => t.id === phoneOrId || t.phone === String(phoneOrId).trim());
-  if (!teacher) return { success: false, message: 'Teacher account not found.' };
-  if (teacher.password !== String(oldPassword).trim()) {
-    return { success: false, message: 'Current password is incorrect.' };
-  }
-  if (!newPassword || String(newPassword).trim().length < 6) {
-    return { success: false, message: 'New password must be at least 6 characters.' };
-  }
-  teacher.password = String(newPassword).trim();
-  teacher.updatedAt = new Date().toISOString();
-  RichVineDB.save(data);
-  if (typeof window !== "undefined" && window.RichVineFirebase && window.RichVineFirebase.saveTeacher) {
-    window.RichVineFirebase.saveTeacher(teacher);
-  }
-  return { success: true, message: 'Password updated successfully.', teacher };
-};
-
-// ── Attendance Methods ─────────────────────────────────────────────────────────
-RichVineDB.getDailyAttendance = function(className, date, session) {
-  const data = RichVineDB.get();
-  const att = data.attendance || [];
-  return att.find(a => {
-    const matchClass = !className || className === 'All' || a.className === className || 
-      (typeof isClassMatch === "function" && (isClassMatch(a.className, className) || isClassMatch(className, a.className)));
-    return matchClass && a.date === date && (!session || a.session === session);
-  }) || null;
-};
-
-RichVineDB.saveDailyAttendance = function(record) {
-  const data = RichVineDB.get();
-  if (!data.attendance) data.attendance = [];
-  const idx = data.attendance.findIndex(
-    a => a.className === record.className && a.date === record.date && a.session === record.session
-  );
-  let savedRecord;
-  if (idx !== -1) {
-    savedRecord = { ...data.attendance[idx], ...record, updatedAt: new Date().toISOString() };
-    data.attendance[idx] = savedRecord;
-  } else {
-    savedRecord = { ...record, id: record.id || ('ATT-' + Date.now()), createdAt: new Date().toISOString() };
-    data.attendance.push(savedRecord);
-  }
-  RichVineDB.save(data);
-  if (typeof window !== "undefined" && window.RichVineFirebase && window.RichVineFirebase.saveDailyAttendance) {
-    window.RichVineFirebase.saveDailyAttendance(savedRecord);
-  }
-  return true;
-};
-
-RichVineDB.getAttendanceHistory = function(className, days) {
-  const data = RichVineDB.get();
-  const att = data.attendance || [];
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - (days || 60));
-  return att.filter(a => {
-    const matchClass = !className || className === 'All' || a.className === className ||
-      (typeof isClassMatch === "function" && (isClassMatch(a.className, className) || isClassMatch(className, a.className)));
-    const matchDate = new Date(a.date) >= cutoff;
-    return matchClass && matchDate;
-  }).sort((a, b) => b.date.localeCompare(a.date));
-};
-
-RichVineDB.getStudentAttendanceSummary = function(studentId, days) {
-  const data = RichVineDB.get();
-  const att = data.attendance || [];
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - (days || 120));
-  let present = 0, absent = 0, late = 0, excused = 0, total = 0;
-  att.forEach(session => {
-    if (session.date && new Date(session.date) < cutoff) return;
-    const rec = (session.records || []).find(r => r.studentId === studentId);
-    if (!rec) return;
-    total++;
-    if (rec.status === 'Present') present++;
-    else if (rec.status === 'Absent') absent++;
-    else if (rec.status === 'Late') late++;
-    else if (rec.status === 'Excused') excused++;
-  });
-  // Morning + Afternoon = 2 sessions (2 attendance points) per full school day
-  const pointsEarned = present + late;
-  const daysAttended = Math.round((pointsEarned / 2) * 10) / 10;
-  const totalDays = Math.round((total / 2) * 10) / 10;
-  return {
-    present,
-    absent,
-    late,
-    excused,
-    total,
-    pointsEarned,
-    totalPossiblePoints: total,
-    daysAttended,
-    totalDays,
-    rate: total ? Math.round((pointsEarned / total) * 100) : 0
-  };
-};
-
-
-// ── Weekly Student Performance & Subject Methods ────────────────────────────
-RichVineDB.getWeeklyPerformance = function(filters) {
-  const data = RichVineDB.get();
-  let list = data.weeklyPerformance || [];
-  if (!filters) return list;
-  if (filters.className) {
-    list = list.filter(r => (r.className || '').toLowerCase().trim() === filters.className.toLowerCase().trim());
-  }
-  if (filters.subject) {
-    list = list.filter(r => (r.subject || '').toLowerCase().trim() === filters.subject.toLowerCase().trim());
-  }
-  if (filters.week !== undefined && filters.week !== null && filters.week !== '') {
-    list = list.filter(r => String(r.week) === String(filters.week));
-  }
-  if (filters.term) {
-    list = list.filter(r => (r.term || '').toLowerCase().trim() === filters.term.toLowerCase().trim());
-  }
-  if (filters.session) {
-    list = list.filter(r => (r.session || '').toLowerCase().trim() === filters.session.toLowerCase().trim());
-  }
-  if (filters.studentId) {
-    list = list.filter(r => r.studentId === filters.studentId);
-  }
-  return list;
-};
-
-RichVineDB.saveWeeklyPerformance = function(record) {
-  const data = RichVineDB.get();
-  if (!data.weeklyPerformance) data.weeklyPerformance = [];
-
-  const studentId = record.studentId;
-  const subject = record.subject;
-  const week = String(record.week || '1');
-  const term = record.term || '1st Term';
-  const session = record.session || '2026/2027';
-
-  const idx = data.weeklyPerformance.findIndex(r => 
-    r.studentId === studentId &&
-    (r.subject || '').toLowerCase().trim() === (subject || '').toLowerCase().trim() &&
-    String(r.week) === week &&
-    (r.term || '1st Term').toLowerCase().trim() === term.toLowerCase().trim() &&
-    (r.session || '2026/2027') === session
-  );
-
-  const now = new Date().toISOString();
-  let savedRecord;
-  if (idx !== -1) {
-    savedRecord = { ...data.weeklyPerformance[idx], ...record, id: data.weeklyPerformance[idx].id || record.id || ('WKP-' + Date.now() + '-' + Math.floor(Math.random() * 10000)), updatedAt: now };
-    data.weeklyPerformance[idx] = savedRecord;
-  } else {
-    const id = record.id || ('WKP-' + Date.now() + '-' + Math.floor(Math.random() * 10000));
-    savedRecord = { ...record, id, createdAt: now, updatedAt: now };
-    data.weeklyPerformance.push(savedRecord);
-  }
-
-  RichVineDB.save(data);
-
-  if (typeof window !== "undefined" && window.RichVineFirebase && window.RichVineFirebase.saveWeeklyPerformance) {
-    window.RichVineFirebase.saveWeeklyPerformance(savedRecord);
-  }
-  return true;
-};
-
-RichVineDB.getAllSubjects = function() {
-  return [
-    "Mathematics",
-    "English Language",
-    "Biology",
-    "Physics",
-    "Chemistry",
-    "Economics",
-    "Government",
-    "Commerce",
-    "Literature in English",
-    "Civic Education",
-    "Agricultural Science",
-    "Further Mathematics",
-    "Basic Science",
-    "Basic Technology",
-    "Social Studies",
-    "Business Studies"
-  ];
-};
-
-RichVineDB.getClassesForTeacher = function(teacher) {
-  if (!teacher) return [];
-  const classesSet = new Set();
-  if (teacher.assignedClass && teacher.assignedClass !== 'None' && teacher.assignedClass !== 'Unassigned') {
-    classesSet.add(teacher.assignedClass);
-  }
-  if (Array.isArray(teacher.assignedClasses)) {
-    teacher.assignedClasses.forEach(c => {
-      if (c && c !== 'None' && c !== 'Unassigned') classesSet.add(c);
-    });
-  }
-  // If teacher has subjects or has no specific class, include all official school classes
-  if (classesSet.size === 0 || (teacher.subjects && teacher.subjects.length > 0)) {
-    const defaultAll = (typeof ALL_CLASSES !== "undefined" && Array.isArray(ALL_CLASSES))
-      ? ALL_CLASSES
-      : [
-          "Creche / Preparatory I", "Preparatory II", "Nursery I", "Nursery II",
-          "Primary 1", "Primary 2", "Primary 3", "Primary 4", "Primary 5",
-          "JSS 1", "JSS 2", "JSS 3",
-          "SS 1 (Art, Commercial, Science)", "SSS 1 Science", "SSS 1 Art", "SSS 1 Commercial",
-          "SS 2 (Art, Commercial, Science)", "SSS 2 Science", "SSS 2 Art", "SSS 2 Commercial",
-          "SS 3 (Art, Commercial, Science)", "SSS 3 Science", "SSS 3 Art", "SSS 3 Commercial"
-        ];
-    defaultAll.forEach(c => classesSet.add(c));
-  }
-  return Array.from(classesSet);
-};
-
-// ── Exam Record Methods ────────────────────────────────────────────────────────
-RichVineDB.getExamRecords = function(filters) {
-  const data = RichVineDB.get();
-  let records = data.examRecords || [];
-  if (filters) {
-    if (filters.className) {
-      records = records.filter(r => {
-        if (!r.className) return false;
-        if (r.className.toLowerCase().trim() === filters.className.toLowerCase().trim()) return true;
-        if (typeof isClassMatch === "function") return isClassMatch(r.className, filters.className) || isClassMatch(filters.className, r.className);
-        return false;
-      });
-    }
-    if (filters.term) {
-      records = records.filter(r => (r.term || '').toLowerCase().trim() === filters.term.toLowerCase().trim());
-    }
-    if (filters.session) {
-      records = records.filter(r => (r.session || '').toLowerCase().trim() === filters.session.toLowerCase().trim());
-    }
-    if (filters.studentId) {
-      records = records.filter(r => r.studentId === filters.studentId);
-    }
-    if (filters.subject) {
-      records = records.filter(r => (r.subject || '').toLowerCase().trim() === (filters.subject || '').toLowerCase().trim());
-    }
-  }
-  return records;
-};
-
-RichVineDB.calculateGrade = function(total) {
-  if (total >= 75) return { grade: 'A1', remark: 'Excellent' };
-  if (total >= 70) return { grade: 'B2', remark: 'Very Good' };
-  if (total >= 65) return { grade: 'B3', remark: 'Good' };
-  if (total >= 60) return { grade: 'C4', remark: 'Credit' };
-  if (total >= 55) return { grade: 'C5', remark: 'Credit' };
-  if (total >= 50) return { grade: 'C6', remark: 'Credit' };
-  if (total >= 45) return { grade: 'D7', remark: 'Pass' };
-  if (total >= 40) return { grade: 'E8', remark: 'Pass' };
-  return { grade: 'F9', remark: 'Fail' };
-};
-
-RichVineDB.saveExamRecord = function(record) {
-  const data = RichVineDB.get();
-  if (!data.examRecords) data.examRecords = [];
-
-  const subject = record.subject || '';
-  const term = record.term || '1st Term';
-  const session = record.session || data.config?.currentSession || '2026/2027';
-
-  const idx = data.examRecords.findIndex(
-    r => r.studentId === record.studentId &&
-         (r.subject || '').toLowerCase().trim() === subject.toLowerCase().trim() &&
-         (r.term || '').toLowerCase().trim() === term.toLowerCase().trim() &&
-         (r.session || '').toLowerCase().trim() === session.toLowerCase().trim()
-  );
-
-  let savedRecord;
-  if (idx !== -1) {
-    const existing = data.examRecords[idx];
-    const ca1 = record.ca1 !== undefined ? Number(record.ca1) : (existing.ca1 || 0);
-    const ca2 = record.ca2 !== undefined ? Number(record.ca2) : (existing.ca2 || 0);
-    const exam = record.exam !== undefined ? Number(record.exam) : (existing.exam || 0);
-    const total = ca1 + ca2 + exam;
-    const gradeInfo = RichVineDB.calculateGrade(total);
-
-    savedRecord = {
-      ...existing,
-      ...record,
-      id: existing.id || ('ER-' + Date.now() + '-' + Math.floor(Math.random() * 10000)),
-      ca1,
-      ca2,
-      exam,
-      total,
-      grade: gradeInfo.grade,
-      remark: gradeInfo.remark,
-      updatedAt: new Date().toISOString()
-    };
-    data.examRecords[idx] = savedRecord;
-  } else {
-    const ca1 = Number(record.ca1 || 0);
-    const ca2 = Number(record.ca2 || 0);
-    const exam = Number(record.exam || 0);
-    const total = ca1 + ca2 + exam;
-    const gradeInfo = RichVineDB.calculateGrade(total);
-
-    savedRecord = {
-      ...record,
-      id: record.id || ('ER-' + Date.now() + '-' + Math.floor(Math.random() * 10000)),
-      ca1,
-      ca2,
-      exam,
-      total,
-      grade: gradeInfo.grade,
-      remark: gradeInfo.remark,
-      createdAt: new Date().toISOString()
-    };
-    data.examRecords.push(savedRecord);
-  }
-
-  RichVineDB.save(data);
-  if (typeof window !== "undefined" && window.RichVineFirebase && window.RichVineFirebase.saveExamRecord) {
-    window.RichVineFirebase.saveExamRecord(savedRecord);
-  }
-  return true;
-};
-
-RichVineDB.syncScoresFromCbt = function() {
-  const data = RichVineDB.get();
-  const cbtSubmissions = data.cbtSubmissions || [];
-  const currentSession = data.config?.currentSession || '2026/2027';
-  let synced = 0;
-  cbtSubmissions.forEach(result => {
-    const className = result.studentClass || result.className;
-    if (!result.studentId || !result.subject || !className) return;
-
-    const category = result.targetCategory || 'exam';
-    const catMax = category === 'exam' ? 60 : 20;
-    const rawScore = result.totalScore !== undefined ? Number(result.totalScore) : Number(result.score || 0);
-    const totalPossible = Number(result.totalPossible || result.totalQuestions || result.total || 1);
-    const scaledScore = Math.min(catMax, Math.max(0, Math.round((rawScore / (totalPossible || 1)) * catMax)));
-
-    const payload = {
-      studentId: result.studentId,
-      studentName: result.studentName || '',
-      className: className,
-      subject: result.subject,
-      term: result.term || '1st Term',
-      session: result.session || currentSession
-    };
-    payload[category] = scaledScore;
-
-    RichVineDB.saveExamRecord(payload);
-    synced++;
-  });
-  return synced;
-};
-
-RichVineDB.getClassBroadsheet = function(className, term, session) {
-  const records = RichVineDB.getExamRecords({ className, term, session });
-  const students = RichVineDB.getStudents ? RichVineDB.getStudents({ class: className }) : [];
-  const subjects = [...new Set(records.map(r => r.subject))].sort();
-  const rows = students.map(student => {
-    const studentRecords = records.filter(r => r.studentId === student.id);
-    const subjectScores = {};
-    subjects.forEach(sub => {
-      const rec = studentRecords.find(r => r.subject === sub);
-      subjectScores[sub] = rec ? { ca1: rec.ca1, ca2: rec.ca2, exam: rec.exam, total: rec.total, grade: rec.grade } : null;
-    });
-    const totals = Object.values(subjectScores).filter(Boolean).map(s => s.total);
-    const avg = totals.length ? Math.round(totals.reduce((a, b) => a + b, 0) / totals.length) : 0;
-    const attendance = RichVineDB.getStudentAttendanceSummary(student.id, 120);
-    return { student, subjectScores, avg, subjects: totals.length, attendance };
-  });
-  rows.sort((a, b) => b.avg - a.avg);
-  rows.forEach((row, i) => { row.position = i + 1; row.positionLabel = i + 1 + RichVineDB._getOrdinalSuffix(i + 1); });
-  return { className, term, session, subjects, rows };
-};
-
-RichVineDB.getStudentReportCard = function(studentId, term, session) {
-  const students = RichVineDB.getStudents ? RichVineDB.getStudents() : [];
-  const student = students.find(s => s.id === studentId);
-  if (!student) return null;
-  const records = RichVineDB.getExamRecords({ studentId, term, session });
-  const broadsheet = RichVineDB.getClassBroadsheet(student.class, term, session);
-  const myRow = broadsheet.rows.find(r => r.student.id === studentId);
-  const totalScore = records.reduce((sum, r) => sum + (r.total || 0), 0);
-  const avg = records.length ? Math.round(totalScore / records.length) : 0;
-  const attendanceSummary = RichVineDB.getStudentAttendanceSummary(studentId, 120);
-  return {
-    student,
-    term,
-    session,
-    records,
-    avg,
-    position: myRow ? myRow.position : '-',
-    positionLabel: myRow ? myRow.positionLabel : '-',
-    classSize: broadsheet.rows.length,
-    gradeInfo: RichVineDB.calculateGrade(avg),
-    attendanceSummary
-  };
-};
-
-RichVineDB._getOrdinalSuffix = function(n) {
-  const s = ['th', 'st', 'nd', 'rd'];
-  const v = n % 100;
-  return s[(v - 20) % 10] || s[v] || s[0];
-};
-
-
 
 // Global exposure
 window.RichVineDB = RichVineDB;
