@@ -1,65 +1,76 @@
 /**
- * BursarIQ Service Worker v1.0
- * Offline-first caching for robust mobile experience
+ * BursarIQ Service Worker
+ * Offline-first app shell caching for Desktop, Tablet, iOS & Android PWAs
  */
-const CACHE_NAME = 'bursariq-v6-20261202';
+const CACHE_NAME = 'bursariq-v7-20261206';
 const OFFLINE_URL = './index.html';
 
-// Assets to pre-cache for offline use
 const PRE_CACHE = [
+  './',
   './index.html',
   './login.html',
   './dashboard.html',
+  './admin/index.html',
   './teacher-login.html',
   './teacher-portal.html',
   './cbt/index.html',
+  './css/custom.css',
   './school.config.js',
   './js/data.js',
   './js/app.js',
   './js/auth.js',
+  './js/reports.js',
+  './js/firebase-config.js',
+  './js/pwa.js',
   './manifest.json',
+  './assets/images/bursariq-logo.png',
+  './assets/icons/icon-192.png',
+  './assets/icons/icon-512.png',
+  './assets/icons/apple-touch-icon.png'
 ];
 
-// Install: pre-cache shell
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(PRE_CACHE.map(u => new Request(u, { cache: 'reload' }))))
+      .then(cache =>
+        Promise.allSettled(
+          PRE_CACHE.map(u => cache.add(new Request(u, { cache: 'reload' })))
+        )
+      )
       .then(() => self.skipWaiting())
-      .catch(() => self.skipWaiting()) // Don't block install if offline resources fail
+      .catch(() => self.skipWaiting())
   );
 });
 
-// Activate: clean old caches
 self.addEventListener('activate', event => {
   event.waitUntil(
-    caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))
-    ).then(() => self.clients.claim())
+    caches.keys()
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
 });
 
-// Fetch: network-first for HTML/JS, cache-first for CDN assets
 self.addEventListener('fetch', event => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Skip non-GET, chrome-extension, and cross-origin requests (CDN — let them through)
-  if (request.method !== 'GET') return;
-  if (!url.origin.startsWith(self.location.origin.substring(0, 5)) && !url.origin.includes('localhost')) return;
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
 
-  // Network first, fall back to cache (for local files)
-  if (url.origin === self.location.origin || url.hostname === 'localhost') {
-    event.respondWith(
-      fetch(request)
-        .then(response => {
-          if (response.ok) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then(cache => cache.put(request, clone));
-          }
-          return response;
+  event.respondWith(
+    fetch(request)
+      .then(response => {
+        if (response && response.ok) {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(request, clone));
+        }
+        return response;
+      })
+      .catch(() =>
+        caches.match(request).then(cached => {
+          if (cached) return cached;
+          if (request.mode === 'navigate') return caches.match(OFFLINE_URL);
+          return undefined;
         })
-        .catch(() => caches.match(request).then(r => r || caches.match(OFFLINE_URL)))
-    );
-  }
+      )
+  );
 });

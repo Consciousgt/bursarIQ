@@ -10,17 +10,12 @@
     }
   </script>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="De Portal Schools">
-  <meta name="theme-color" content="#0284c7">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="format-detection" content="telephone=no">
   <meta name="description" content="De Portal Schools, Ogijo, Ogun State. Premier co-educational school offering British-Nigerian curriculum from Creche to Senior Secondary College.">
 
   <title>De Portal Schools &mdash; Gateway to Academic Excellence &amp; Moral Integrity | Ogijo, Ogun State</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎓</text></svg>">
+  <text y=%22.9em%22 font-size=%2290%22>🎓</text></svg>">
 
   <!-- Tailwind CSS & Font Awesome -->
   <link rel="preconnect" href="https://cdn.tailwindcss.com">
@@ -55,7 +50,7 @@
     * { -webkit-tap-highlight-color: transparent; }
     html, body {
       font-family: 'Inter', system-ui, sans-serif;
-      overflow-x: hidden;
+      overflow-x: clip;
       touch-action: manipulation;
     }
     @media (hover: none) and (pointer: coarse) {
@@ -127,7 +122,16 @@
 
   </style>
 
+    <!-- Progressive Web App (Desktop, Tablet, iOS & Android) -->
   <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="De Portal Schools">
+  <meta name="theme-color" content="#0284c7">
+  <script defer src="js/pwa.js"></script>
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased selection:bg-sky-500 selection:text-white pb-safe lg:pb-0">
 
@@ -209,6 +213,7 @@
 
       <!-- Action Buttons (Desktop) -->
       <div class="hidden lg:flex items-center space-x-3">
+        <button type="button" data-pwa-install hidden class="px-3.5 py-2.5 rounded-xl font-bold text-xs text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 shadow-sm transition flex items-center gap-1.5"><i class="fas fa-download text-sky-600" aria-hidden="true"></i><span>Install App</span></button>
         <a 
           href="#admissions" 
           class="px-4 py-2.5 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-sky-600 to-sky-700 hover:from-sky-700 hover:to-sky-800 shadow-md shadow-sky-600/25 transition flex items-center gap-1.5"
@@ -220,6 +225,7 @@
 
       <!-- Mobile Hamburger Button -->
       <div class="flex items-center space-x-2 lg:hidden">
+        <button type="button" data-pwa-install hidden class="px-2.5 py-2 rounded-xl font-bold text-[11px] text-white bg-sky-600 hover:bg-sky-700 shadow-sm transition flex items-center gap-1"><i class="fas fa-download" aria-hidden="true"></i><span>App</span></button>
         <button 
           type="button" 
           id="mobileMenuBtn" 
@@ -1239,14 +1245,6 @@
 
       alert(`Thank you ${name}!\nYour admission enquiry for ${cls} has been submitted to the De Portal Schools Admissions Unit.\nOur Admissions Officer will reach out via WhatsApp (${phone}) shortly.`);
       document.getElementById('publicEnquiryForm').reset();
-    }
-  </script>
-
-  <script>
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
-      });
     }
   </script>
 

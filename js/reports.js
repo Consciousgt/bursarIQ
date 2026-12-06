@@ -34,11 +34,14 @@ const RichVineReports = (() => {
     return { startDate, endDate: today, label };
   }
 
-  // ── Universal Multi-Platform Print Helper (Desktop, iOS Safari & Android Mobile) ──
+  // ── Universal Multi-Platform Print Helper (Desktop, Tablet, iOS Safari & Android/iOS PWA) ──
   function printHtmlDocument(html, title) {
-    const docTitle = title || "De Portal Schools Official Document";
+    const docTitle = String(title || "De Portal Schools Official Document");
+    const escTitle = docTitle.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const isStandalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
-    // Ensure print-trigger script is embedded in html so new window triggers print automatically
+    // Ensure print-trigger script is embedded in html when opened in a standalone browser tab
     const autoPrintScript = `
       <script>
         (function() {
@@ -58,7 +61,7 @@ const RichVineReports = (() => {
     `;
 
     let finalHtml = html;
-    if (!finalHtml.includes("window.print()") || !finalHtml.includes("addEventListener('load'")) {
+    if (!isStandalone && !isIOS && (!finalHtml.includes("window.print()") || !finalHtml.includes("addEventListener('load'"))) {
       if (finalHtml.includes("</body>")) {
         finalHtml = finalHtml.replace("</body>", autoPrintScript + "</body>");
       } else {
@@ -66,74 +69,71 @@ const RichVineReports = (() => {
       }
     }
 
-    // METHOD 1: Direct window.open synchronous write (fastest, standard popup behavior)
-    try {
-      const win = window.open("", "_blank");
-      if (win) {
-        win.document.open("text/html", "replace");
-        win.document.write(finalHtml);
-        win.document.close();
-        win.document.title = docTitle;
-        try { win.focus(); } catch(_) {}
-        return win;
+    if (!isStandalone && !isIOS) {
+      // METHOD 1: Blob URL in new tab (clean, non-blocking on Desktop)
+      try {
+        const blob = new Blob([finalHtml], { type: "text/html;charset=utf-8" });
+        const blobUrl = URL.createObjectURL(blob);
+        const win = window.open(blobUrl, "_blank");
+        if (win) {
+          try { win.focus(); } catch (_) {}
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 120000);
+          return win;
+        }
+        URL.revokeObjectURL(blobUrl);
+      } catch (e2) {
+        console.warn("Blob URL print failed:", e2);
       }
-    } catch (e1) {
-      console.warn("Direct window.open failed, trying Blob URL:", e1);
     }
 
-    // METHOD 2: Blob URL (ideal for sandboxed environments or file:// protocol)
+    // METHOD 2: Full-Viewport In-App Document Preview & Print Overlay (guaranteed in PWA & iOS/Android)
     try {
-      const blob = new Blob([finalHtml], { type: "text/html;charset=utf-8" });
-      const blobUrl = URL.createObjectURL(blob);
-      const win = window.open(blobUrl, "_blank");
-      if (win) {
-        try { win.focus(); } catch(_) {}
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 120000);
-        return win;
-      }
-    } catch (e2) {
-      console.warn("Blob URL print failed:", e2);
-    }
-
-    // METHOD 3: Interactive In-App Print Modal Preview (guaranteed fallback on mobile iOS/Android if popups are blocked)
-    try {
-      let overlay = document.getElementById("dps-print-modal-overlay");
+      let overlay = document.getElementById("rv-print-overlay");
       if (overlay) overlay.remove();
       overlay = document.createElement("div");
-      overlay.id = "dps-print-modal-overlay";
-      overlay.style.cssText = "position:fixed;inset:0;z-index:999999;background:rgba(15,23,42,0.85);backdrop-filter:blur(4px);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px;";
+      overlay.id = "rv-print-overlay";
+      overlay.style.cssText = "position:fixed;inset:0;z-index:999999;background:#0f172a;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);";
       overlay.innerHTML = `
-        <div style="background:#fff;border-radius:16px;max-width:960px;width:100%;height:92vh;display:flex;flex-direction:column;box-shadow:0 25px 50px -12px rgba(0,0,0,0.5);overflow:hidden;">
-          <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:#0f172a;color:#fff;border-bottom:1px solid #334155;">
-            <div style="font-weight:700;font-size:13.5px;display:flex;align-items:center;gap:8px;">
-              <span>🖨️ ${docTitle}</span>
-            </div>
-            <div style="display:flex;gap:8px;">
-              <button id="dps-print-now-btn" style="background:#0284c7;color:#fff;border:none;padding:7px 16px;border-radius:8px;font-weight:700;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
-                <i class="fas fa-print"></i> Print / Save PDF
-              </button>
-              <button id="dps-print-close-btn" style="background:#475569;color:#fff;border:none;padding:7px 14px;border-radius:8px;font-weight:600;font-size:12px;cursor:pointer;">
-                ✕ Close
-              </button>
-            </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#0f172a;color:#fff;border-bottom:1px solid #334155;flex-shrink:0;">
+          <div style="font-weight:700;font-size:13px;display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escTitle}</span>
           </div>
-          <iframe id="dps-print-preview-frame" style="flex:1;border:none;width:100%;height:100%;background:#fff;"></iframe>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="rv-print-now-btn" style="background:#0284c7;color:#fff;border:none;padding:8px 14px;border-radius:8px;font-weight:700;font-size:12px;cursor:pointer;min-height:40px;">Print / Save PDF</button>
+            <button type="button" id="rv-print-tab-btn" style="background:#1e293b;color:#e2e8f0;border:1px solid #475569;padding:8px 12px;border-radius:8px;font-weight:600;font-size:12px;cursor:pointer;min-height:40px;">Open Tab</button>
+            <button type="button" id="rv-print-close-btn" style="background:#dc2626;color:#fff;border:none;padding:8px 14px;border-radius:8px;font-weight:700;font-size:12px;cursor:pointer;min-height:40px;">Close</button>
+          </div>
         </div>
+        <iframe id="rv-print-preview-frame" title="${escTitle}" style="flex:1 1 auto;border:none;width:100%;background:#e2e8f0;-webkit-overflow-scrolling:touch;"></iframe>
       `;
       document.body.appendChild(overlay);
-      const frame = document.getElementById("dps-print-preview-frame");
-      const fdoc = frame.contentDocument || frame.contentWindow.document;
-      fdoc.open();
-      fdoc.write(finalHtml);
-      fdoc.close();
+      const frame = document.getElementById("rv-print-preview-frame");
+      try {
+        frame.srcdoc = html;
+      } catch (_) {
+        const fdoc = frame.contentDocument || frame.contentWindow.document;
+        fdoc.open("text/html", "replace");
+        fdoc.write(html);
+        fdoc.close();
+      }
 
-      document.getElementById("dps-print-close-btn").onclick = () => overlay.remove();
-      document.getElementById("dps-print-now-btn").onclick = () => {
+      document.getElementById("rv-print-close-btn").onclick = () => overlay.remove();
+      document.getElementById("rv-print-now-btn").onclick = () => {
         try {
           frame.contentWindow.focus();
           frame.contentWindow.print();
-        } catch(e) {
-          window.print();
+        } catch (e) {
+          alert("Could not open print dialog. Try Open Tab or use your browser Share/Print menu.");
+        }
+      };
+      document.getElementById("rv-print-tab-btn").onclick = () => {
+        try {
+          const b = new Blob([html], { type: "text/html;charset=utf-8" });
+          const u = URL.createObjectURL(b);
+          window.open(u, "_blank");
+          setTimeout(() => URL.revokeObjectURL(u), 120000);
+        } catch (e) {
+          alert("Could not open new tab.");
         }
       };
     } catch (e3) {
@@ -3910,6 +3910,7 @@ const RichVineReports = (() => {
     var phone       = cfg.phone       || '09053126809';
     var email = cfg.contactEmail || cfg.email || 'admin@deportalschools.edu.ng';
     var currency    = cfg.currency    || '\u20a6';
+    var acronym     = (cfg.acronym || cfg.logoText || 'DPS').toUpperCase();
 
     // Bank details resolution
     var optBank = options.bankDetails || {};
@@ -3925,6 +3926,7 @@ const RichVineReports = (() => {
     var resumptionDate = options.resumptionDate || 'Before Resumption';
     var issueDate      = options.issueDate || new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
     var studentFeeMap  = options.studentFeeMap || {};
+    var studentUniqueItemsMap = options.studentUniqueItemsMap || {};
     var additionalFees = Array.isArray(options.additionalFees) ? options.additionalFees : [];
     var termLabel      = nextTerm + (nextSession ? ' \u2014 ' + nextSession : '');
 
@@ -3942,6 +3944,10 @@ const RichVineReports = (() => {
       var nameB = (b.firstName ? (b.firstName + ' ' + (b.lastName || '')) : (b.name || '')).trim();
       return nameA.localeCompare(nameB);
     });
+
+    function esc(str) {
+      return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
 
     function fmt(n) {
       return (Number(n) || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -3962,12 +3968,12 @@ const RichVineReports = (() => {
 
     function buildInvoice(s, idx) {
       var sName       = getStudentName(s);
-      var sReg        = s.regNo || s.id || 'RVC/2026/---';
+      var sReg        = s.regNo || s.id || (acronym + '/2026/---');
       var sClass      = s.currentClass || s.class || 'Unassigned';
       var sSec        = (window.getSectionByClass && window.getSectionByClass(sClass)) ? window.getSectionByClass(sClass).name : (s.section || 'College');
       var pName       = s.parentName ? s.parentName.trim() : 'Parent / Guardian';
       var pPhone      = s.parentPhone || s.phone || '';
-      var billRef     = 'RV-INV-' + (s.regNo ? s.regNo.replace(/[^0-9]/g, '').slice(-3) : String(idx + 1).padStart(3, '0'));
+      var billRef     = acronym + '-INV-' + (s.regNo ? s.regNo.replace(/[^0-9]/g, '').slice(-3) : String(idx + 1).padStart(3, '0'));
 
       // Individual next term fee resolution:
       // Priority 1: Map passed in options (from interactive worksheet)
@@ -3984,20 +3990,41 @@ const RichVineReports = (() => {
 
       var arrears     = getStudentArrears(s);
 
-      // Build additional fee rows
+      // Build additional fee rows (school-wide)
       var addRowsHtml = '';
       var addTotal = 0;
+      var addCount = 0;
       additionalFees.forEach(function(feeItem) {
         var feeAmt = Number(feeItem.amount) || 0;
         var feeName = (feeItem.name || '').trim();
         if (feeAmt > 0 && feeName) {
           addTotal += feeAmt;
-          addRowsHtml += '<tr><td class="item-name">' + feeName + '</td><td class="amt">' + currency + fmt(feeAmt) + '</td></tr>';
+          addCount += 1;
+          addRowsHtml += '<tr><td class="item-name">' + esc(feeName) + '</td><td class="amt">' + currency + fmt(feeAmt) + '</td></tr>';
         }
       });
 
-      var totalDue = termFee + addTotal + arrears;
+      // Build learner-specific unique item rows
+      var rawUnique = Array.isArray(studentUniqueItemsMap[s.id])
+        ? studentUniqueItemsMap[s.id]
+        : (Array.isArray(s.nextTermUniqueItems) ? s.nextTermUniqueItems : []);
+      var uniqueRowsHtml = '';
+      var uniqueTotal = 0;
+      var uniqueCount = 0;
+      rawUnique.forEach(function(uItem) {
+        var uAmt = Number(uItem.amount) || 0;
+        var uName = (uItem.name || '').trim();
+        if (uAmt > 0 && uName) {
+          uniqueTotal += uAmt;
+          uniqueCount += 1;
+          uniqueRowsHtml += '<tr class="row-unique"><td class="item-name"><span class="badge-unique">INDIVIDUAL</span> ' + esc(uName) + '</td><td class="amt">' + currency + fmt(uAmt) + '</td></tr>';
+        }
+      });
+
+      var totalDue = termFee + addTotal + uniqueTotal + arrears;
       var inWords  = amountToWords(totalDue);
+      var extraRowCount = addCount + uniqueCount;
+      var tableDensityClass = extraRowCount >= 5 ? ' ultra-compact' : (extraRowCount >= 3 ? ' compact' : '');
 
       var arrearsRow = arrears > 0
         ? '<tr class="row-arrears"><td class="item-name"><span class="badge-arrears">\u26A0 ARREARS</span> Unpaid Prior Term Balance (Carried Forward)</td><td class="amt text-red">' + currency + fmt(arrears) + '</td></tr>'
@@ -4012,7 +4039,7 @@ const RichVineReports = (() => {
         +   '<div class="inv-brand">'
         +     '<div class="inv-crest">'
         +       '<div class="crest-circle">'
-        +         '<span class="crest-text">RV</span>'
+        +         '<span class="crest-text">' + acronym + '</span>'
         +       '</div>'
         +     '</div>'
         +     '<div class="inv-sch-details">'
@@ -4048,7 +4075,7 @@ const RichVineReports = (() => {
         + '</div>'
 
         + '<!-- Itemized Fee Schedule -->'
-        + '<table class="inv-fee-table' + (additionalFees.length >= 3 ? ' compact' : '') + '">'
+        + '<table class="inv-fee-table' + tableDensityClass + '">'
         +   '<thead>'
         +     '<tr>'
         +       '<th>PARTICULARS / FEE BREAKDOWN</th>'
@@ -4061,6 +4088,7 @@ const RichVineReports = (() => {
         +       '<td class="amt">' + currency + fmt(termFee) + '</td>'
         +     '</tr>'
         +     addRowsHtml
+        +     uniqueRowsHtml
         +     arrearsRow
         +     '<tr class="row-total">'
         +       '<td class="total-lbl">TOTAL AMOUNT PAYABLE:</td>'
@@ -4390,6 +4418,16 @@ const RichVineReports = (() => {
       + '.inv-fee-table.compact {'
       + '  font-size: 7.8px;'
       + '}'
+      + '.inv-fee-table.ultra-compact {'
+      + '  font-size: 7px;'
+      + '}'
+      + '.inv-fee-table.ultra-compact th, .inv-fee-table.ultra-compact td {'
+      + '  padding: 1.3px 4px;'
+      + '  line-height: 1.15;'
+      + '}'
+      + '.row-unique { background: #faf5ff; }'
+      + '.row-unique .item-name { color: #5b21b6; font-weight: 700; }'
+      + '.badge-unique { background: #7c3aed; color: #fff; font-size: 6px; font-weight: 800; padding: 1px 3.5px; border-radius: 2px; margin-right: 3px; vertical-align: middle; }'
       + '.inv-fee-table th {'
       + '  background: #1e293b;'
       + '  color: #ffffff;'
@@ -4778,6 +4816,7 @@ const RichVineReports = (() => {
     printTutorialStudentStatement,
     printTutorialMonthlyNotice,
     printStakeholdersRevenueReport,
+    printHtmlDocument,
     printBroadsheet: (...args) => (window.RichVineApp && window.RichVineApp.printBroadsheet ? window.RichVineApp.printBroadsheet(...args) : window.print()),
     printReportCard: (...args) => (window.RichVineApp && window.RichVineApp.printReportCard ? window.RichVineApp.printReportCard(...args) : window.print())
   };

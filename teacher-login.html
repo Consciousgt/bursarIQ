@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Staff & Teacher Login — De Portal Schools | Powered by BursarIQ</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220%200%20100%20100%22><text y=%22.9em%22 font-size=%2290%22>👨‍🏫</text></svg>">
+  <text y=%22.9em%22 font-size=%2290%22>👨‍🏫</text></svg>">
   
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -63,13 +63,16 @@
     body { padding: 20px 16px 32px !important; justify-content: flex-start !important; }
   }
 </style>
-  <!-- PWA Manifest & Service Worker -->
+    <!-- Progressive Web App (Desktop, Tablet, iOS & Android) -->
   <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="BursarIQ">
+  <meta name="apple-mobile-web-app-title" content="BursarIQ Staff">
   <meta name="theme-color" content="#0284c7">
+  <script defer src="js/pwa.js"></script>
 </head>
 <body class="bg-slate-900 text-slate-800 antialiased min-h-screen flex items-center justify-center p-4 relative overflow-x-hidden">
 
@@ -244,13 +247,6 @@
     setInterval(updateClock, 1000);
   </script>
 
-  <script>
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
-      });
-    }
-  </script>
   <script src="js/ambient-particles.js"></script>
 </body>
 </html>
